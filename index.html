@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沖繩下一站</title>
+<meta name="claude:search" content="手機用的旅遊下一站推薦工具。按按鈕讀取目前位置，或選擇現在所在的景點，頁面依距離、營業時間和今晚住宿推薦接下來可以去的地方，並可一鍵開啟 Google 地圖或 Apple 地圖導航。像自駕旅行的隨身行程助理。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4fbfb,#04232b);--sea:light-dark(#0a6c80,#0d4a58);--sea2:light-dark(#e2f3f4,#0a3440);--ink:light-dark(#0b2a31,#e6f6f7);--mute:light-dark(#4d6a70,#9fc2c8);--coral:#ff5a46;--card:light-dark(#fff,#08323d);--line:light-dark(#cfe6e8,#14505d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.15}
+button,select{font:inherit;font-size:16px}
+button{cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:0 14px}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#lock{min-height:100vh;background:var(--sea);color:#fff;display:flex;align-items:center;justify-content:center;padding:24px}
+#lock form{width:100%;max-width:340px}
+#lock h1{font-size:34px;font-weight:900}
+#lock p{opacity:.9;margin:8px 0 20px}
+#pw{width:100%;min-height:52px;border-radius:12px;border:0;padding:0 14px;font-size:22px;letter-spacing:.3em;text-align:center;color:#0b2a31;background:#fff}
+#unlock{width:100%;margin-top:12px;background:var(--coral);color:#fff;font-weight:700;font-size:18px;min-height:52px}
+.keep{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:15px}
+.keep input{width:20px;height:20px}
+#lockMsg{min-height:1.5em;margin-top:10px;font-weight:700}
+body.locked header,body.locked main{display:none}
+body:not(.locked) #lock{display:none}
+</style>
+<div id="lock">
+  <form id="lockForm" autocomplete="off">
+    <h1>沖繩下一站</h1>
+    <p>家庭旅行專用，請輸入密碼</p>
+    <label for="pw" class="sr" style="position:absolute;left:-9999px">密碼</label>
+    <input id="pw" type="password" inputmode="numeric" maxlength="12" autocomplete="off">
+    <button id="unlock" type="submit">進入</button>
+    <label class="keep"><input type="checkbox" id="keep" checked>這台手機記住密碼</label>
+    <div id="lockMsg" role="status"></div>
+  </form>
+</div>
+<script>document.body.classList.add('locked')</script>
+
+<style>
+header{background:var(--sea);color:#fff;padding:22px 0 26px}
+header h1{font-size:34px;font-weight:900;letter-spacing:.02em}
+.meta{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;font-size:15px;opacity:.92}
+.days{display:flex;gap:6px;overflow-x:auto;margin-top:14px;padding-bottom:2px}
+.days button{flex:none;background:rgba(255,255,255,.14);color:#fff;min-height:38px;font-size:14px}
+.days button[aria-pressed=true]{background:#fff;color:var(--sea);font-weight:700}
+.locate{margin-top:16px;background:rgba(255,255,255,.1);border-radius:16px;padding:14px}
+#gps{width:100%;background:var(--coral);color:#fff;font-weight:700;font-size:18px;min-height:52px;display:flex;align-items:center;justify-content:center;gap:8px}
+#gps svg{width:22px;height:22px}
+.pick{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}
+.pick select{flex:1;min-height:44px;border-radius:10px;border:0;padding:0 10px;background:#fff;color:#0b2a31}
+#status{margin-top:8px;font-size:14px;min-height:1.4em}
+</style>
+<header>
+  <div class="wrap">
+    <h1>沖繩下一站</h1>
+    <div class="meta"><span id="clock"></span><span id="tonight"></span></div>
+    <div class="days" id="days" role="group" aria-label="選擇日期"></div>
+    <div class="locate">
+      <button id="gps" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>讀取我現在的位置</button>
+      <div class="pick"><label for="here">或選我在：</label><select id="here"></select></div>
+      <div id="status"></div>
+    </div>
+  </div>
+</header>
+
+<style>
+section{padding:22px 0 6px}
+section h2{font-size:22px;font-weight:900;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 14px 12px;margin-bottom:12px}
+.card.top{border:2px solid var(--coral)}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.card h3{font-size:19px;font-weight:700}
+.dist{font-weight:900;color:var(--coral);white-space:nowrap;font-size:17px}
+.sub{color:var(--mute);font-size:14px;margin-top:2px}
+.note{font-size:15px;margin:8px 0 10px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.tag{font-size:13px;background:var(--sea2);border-radius:999px;padding:2px 10px}
+.tag.warn{background:#ffe3df;color:#8a1d10}
+.acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px}
+.acts a,.acts button{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;text-decoration:none;font-weight:700;font-size:15px}
+.g{background:var(--sea);color:#fff}
+.a{background:var(--sea2);color:var(--ink)}
+.done{background:var(--coral);color:#fff}
+.empty{color:var(--mute);padding:8px 0 16px}
+.hint{font-size:13px;color:var(--mute);margin-top:-4px;margin-bottom:12px}
+</style>
+<main class="wrap">
+  <section>
+    <h2 id="recTitle">推薦下一站</h2>
+    <p class="hint" id="recHint"></p>
+    <div id="rec"></div>
+  </section>
+
+  <section>
+    <h2>今晚住宿</h2>
+    <div id="home"></div>
+  </section>
+
+<style>
+.filters{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}
+.filters button{flex:none;background:var(--sea2);color:var(--ink);min-height:38px;font-size:14px}
+.filters button[aria-pressed=true]{background:var(--sea);color:#fff;font-weight:700}
+.list .card{padding:12px}
+.list .card.v{opacity:.55}
+.list h3{font-size:17px}
+footer{padding:20px 0 40px;color:var(--mute);font-size:13px}
+footer button{background:var(--sea2);color:var(--ink);margin-top:8px;font-size:14px}
+</style>
+  <section>
+    <h2>全部景點</h2>
+    <div class="filters" id="filters" role="group" aria-label="區域"></div>
+    <div class="list" id="all"></div>
+  </section>
+
+  <footer>
+    座標為估算，用來排距離；實際導航以地圖 App 為準。營業時間為一般期間，出發前請再看官網。車程以一般道路加高速粗估。
+    <div><button id="reset" type="button">清除「已去過」紀錄</button></div>
+  </footer>
+</main>
+
+<script>
+{
+let PLACES,S,DAYS;
+const AREAS=['全部','北部','中部','那霸','南部'];
+
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const H=window.claude?.hot;
+let st=Object.assign({day:'auto',here:null,area:'全部',visited:[]},ls.get('oki-state',{}),H?.data||{});
+const save=()=>{ls.set('oki-state',st)};
+H?.snapshot?.(()=>st);
+
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function jst(){
+  const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+  return {md:p.month+'/'+p.day,min:(+p.hour)*60+(+p.minute),hm:p.hour.padStart(2,'0')+':'+p.minute.padStart(2,'0')};
+}
+function dayIdx(){
+  if(st.day!=='auto')return +st.day;
+  const i=DAYS.findIndex(x=>x.d===jst().md);return i;
+}
+function km(a,b){const R=6371,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lng-a.lng)*r;const x=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function drive(k){const road=k*1.3;const v=road<10?28:road<30?40:55;return Math.round(road/v*60+5)}
+const fmtMin=m=>m<60?m+' 分':Math.floor(m/60)+' 小時'+(m%60?' '+m%60+' 分':'');
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const gUrl=p=>'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(p.q)+'&travelmode=driving';
+const aUrl=p=>'https://maps.apple.com/?daddr='+encodeURIComponent(p.q)+'&sll='+p.lat+','+p.lng+'&dirflg=d';
+
+function hereObj(){
+  if(!st.here)return null;
+  if(st.here.gps)return st.here;
+  return PLACES[st.here.id]||S.find(s=>s.id===st.here.id)||null;
+}
+
+function evalSpot(s,here,now,hotel){
+  const d=here?km(here,s):null, m=d==null?null:drive(d), arrive=now+(m||0);
+  let state='ok';
+  if(arrive<s.t[0])state='early';
+  if(arrive>s.t[1])state='closed';
+  let score=(m??0);
+  if(s.tg.includes('必去'))score-=15;
+  if(now>=17*60){ if(s.tg.includes('晚餐'))score-=25; if(s.tg.includes('夕陽')&&now<18*60+40)score-=20; }
+  if(hotel&&now>=14*60)score+=km(s,hotel)*1.3*((now-14*60)/120);
+  if(s.id==='aeon'&&now<16*60)score+=40;
+  if(s.id==='junglia'&&now>11*60)score+=200;
+  if(state==='early')score+=(s.t[0]-arrive)*.8;
+  return {s,d,m,state,score};
+}
+
+function card(r,top){
+  const s=r.s,v=st.visited.includes(s.id);
+  let tags=s.tg.map(t=>'<span class="tag">'+esc(t)+'</span>').join('');
+  if(r.state==='closed')tags='<span class="tag warn">到達時已過入場時間</span>'+tags;
+  if(r.state==='early')tags='<span class="tag warn">'+hm(s.t[0])+' 才開</span>'+tags;
+  if(v)tags='<span class="tag">已去過</span>'+tags;
+  const open=s.t[0]<=420&&s.t[1]>=1110?'白天都可去':hm(s.t[0])+'–'+hm(s.t[1])+' 入場';
+  return '<div class="card'+(top?' top':'')+(v?' v':'')+'"><div class="row"><h3>'+esc(s.n)+'</h3>'+(r.m!=null?'<span class="dist">車程約 '+fmtMin(r.m)+'</span>':'')+'</div>'+
+  '<div class="sub">'+esc(s.a)+(r.d!=null?' · 直線 '+r.d.toFixed(1)+' km':'')+' · 建議停留 '+fmtMin(s.st)+' · '+open+'</div>'+
+  '<div class="tags">'+tags+'</div><p class="note">'+esc(s.no)+'</p>'+
+  '<div class="acts"><a class="g" href="'+gUrl(s)+'" target="_blank" rel="noopener">Google 地圖</a><a class="a" href="'+aUrl(s)+'" target="_blank" rel="noopener">Apple 地圖</a><button class="done" type="button" data-arrive="'+s.id+'">'+(v?'在這':'到了')+'</button></div></div>';
+}
+
+function render(){
+  const t=jst(),di=dayIdx(),day=DAYS[di];
+  $('clock').textContent='沖繩時間 '+t.hm;
+  $('days').innerHTML=['auto',0,1,2,3,4].map(k=>{const lab=k==='auto'?'自動（依今天）':DAYS[k].d+'（'+DAYS[k].w+'）';return '<button type="button" data-day="'+k+'" aria-pressed="'+(String(st.day)===String(k))+'">'+lab+'</button>'}).join('');
+  const hotelKey=day?day.h:null, hotel=hotelKey?PLACES[hotelKey]:null;
+  $('tonight').textContent=day?(di===4?'今天 11:00 前還車':'今晚住：'+hotel.n.replace(/（.*/,'')+(hotelKey==='hotelN'?'・名護':'・那霸')):'不在旅行日期內 · 可在下方選一天預覽';
+
+  // place picker
+  const opts=[['','— 選擇 —']].concat(Object.entries(PLACES).map(([k,p])=>[k,p.n]),S.map(s=>[s.id,s.n]));
+  $('here').innerHTML=opts.map(([k,n])=>'<option value="'+k+'"'+(st.here&&!st.here.gps&&st.here.id===k?' selected':'')+'>'+esc(n)+'</option>').join('');
+
+  const here=hereObj();
+  $('status').textContent=here?(st.here.gps?'已用 GPS 定位（'+new Date(st.here.at).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'})+'）':'目前位置：'+here.n):'還沒有位置，按上方按鈕或選擇你在哪';
+
+  // rental return day
+  if(di===4){
+    $('recTitle').textContent='今天：還車';
+    $('recHint').textContent='11:00 前要到租車店，路上先加滿油。時間夠的話，瀨長島離租車店很近。';
+    const p=PLACES.car,m=here?drive(km(here,p)):null;
+    $('rec').innerHTML='<div class="card top"><div class="row"><h3>'+p.n+'</h3>'+(m!=null?'<span class="dist">車程約 '+fmtMin(m)+'</span>':'')+'</div><div class="sub">'+esc(p.q)+'</div><p class="note">建議 10:30 到店。還車後搭店家接駁到機場。</p><div class="acts"><a class="g" href="'+gUrl(p)+'" target="_blank" rel="noopener">Google 地圖</a><a class="a" href="'+aUrl(p)+'" target="_blank" rel="noopener">Apple 地圖</a><span></span></div></div>';
+  } else {
+    $('recTitle').textContent='推薦下一站';
+    const rs=S.filter(s=>!st.visited.includes(s.id)).map(s=>evalSpot(s,here,t.min,hotel)).filter(r=>r.state!=='closed').sort((a,b)=>a.score-b.score).slice(0,3);
+    $('recHint').textContent=here?(t.min>=17*60?'傍晚了，優先推薦吃飯、看夕陽、離今晚住宿近的地方。':'依車程、營業時間、離今晚住宿多遠排序。'):'先給位置，才能依距離排序；下面先依熱門程度排。';
+    $('rec').innerHTML=rs.length?rs.map((r,i)=>card(r,i===0)).join(''):'<p class="empty">附近都去過或已打烊了，可以回住宿休息。</p>';
+  }
+
+  // home
+  const hp=hotel&&di!==4?hotel:(di===4?null:null);
+  if(hp){const m=here?drive(km(here,hp)):null;
+    $('home').innerHTML='<div class="card"><div class="row"><h3>'+esc(hp.n)+'</h3>'+(m!=null?'<span class="dist">約 '+fmtMin(m)+'</span>':'')+'</div><div class="sub">'+esc(hp.q)+'</div><div class="acts" style="margin-top:10px"><a class="g" href="'+gUrl(hp)+'" target="_blank" rel="noopener">Google 地圖</a><a class="a" href="'+aUrl(hp)+'" target="_blank" rel="noopener">Apple 地圖</a><button class="done" type="button" data-arrive="'+hotelKey+'">到了</button></div></div>';
+  } else $('home').innerHTML='<p class="empty">'+(di===4?'最後一天，記得帶齊行李。':'選一個旅行日期就會顯示當晚住宿。')+'</p>';
+
+  // list
+  $('filters').innerHTML=AREAS.map(a=>'<button type="button" data-area="'+a+'" aria-pressed="'+(st.area===a)+'">'+a+'</button>').join('');
+  const all=S.filter(s=>st.area==='全部'||s.a===st.area).map(s=>evalSpot(s,here,t.min,null)).sort((a,b)=>(a.m??0)-(b.m??0));
+  $('all').innerHTML=all.map(r=>card(r,false)).join('');
+}
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.day!=null){st.day=b.dataset.day;save();render();}
+  else if(b.dataset.area){st.area=b.dataset.area;save();render();}
+  else if(b.dataset.arrive){const id=b.dataset.arrive;if(S.some(s=>s.id===id)&&!st.visited.includes(id))st.visited.push(id);st.here={id};save();render();window.scrollTo({top:0,behavior:'smooth'});}
+  else if(b.id==='reset'){st.visited=[];save();render();}
+});
+$('here').addEventListener('change',e=>{st.here=e.target.value?{id:e.target.value}:null;save();render();});
+$('gps').addEventListener('click',()=>{
+  const fail=()=>{$('status').textContent='這裡讀不到定位（在 Claude 裡開會被擋）。請用上方選單選你在哪，或到點後按「到了」。'};
+  if(!navigator.geolocation)return fail();
+  $('status').textContent='定位中…';
+  try{navigator.geolocation.getCurrentPosition(p=>{st.here={gps:true,n:'目前位置',lat:p.coords.latitude,lng:p.coords.longitude,at:Date.now()};save();render();},fail,{enableHighAccuracy:true,timeout:10000,maximumAge:60000});}catch(err){fail();}
+});
+const ENC={"it":200000,"iv":"AtZIhHzrypFRaKPZ","ct":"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","slots":[{"salt":"nTLLOkZx2PlQ9aARTwBbog==","iv":"5Og3OvOvy+kTF9Zh","wk":"iGuIAfmOxAwAt2CchoM2Z9buwvXJFs+0+sL3VqUEYG+61camh3Qk5jW7ToGWJvjh"},{"salt":"6Jc+LC5g5ddjIsE1cxvzUw==","iv":"R5wo04DEcB6fsUod","wk":"i46kAOuV03tPMwS8eQAAYwy55snGgRUBeQ2wLgQW36f8MPvpDMHNJrOlnAVeDlSw"}]};
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function openData(pw){
+  const sub=crypto.subtle,te=new TextEncoder();
+  const base=await sub.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveKey']);
+  for(const sl of ENC.slots){
+    try{
+      const k=await sub.deriveKey({name:'PBKDF2',salt:b64(sl.salt),iterations:ENC.it,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+      const raw=await sub.decrypt({name:'AES-GCM',iv:b64(sl.iv)},k,b64(sl.wk));
+      const dk=await sub.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+      const pt=await sub.decrypt({name:'AES-GCM',iv:b64(ENC.iv)},dk,b64(ENC.ct));
+      return JSON.parse(new TextDecoder().decode(pt));
+    }catch(e){}
+  }
+  return null;
+}
+let started=false;
+const start=()=>{if(started)return;started=true;document.body.classList.remove('locked');render();setInterval(render,60000);};
+async function tryOpen(pw,remember){
+  if(!crypto?.subtle){$('lockMsg').textContent='這個瀏覽器不支援解密，請用 Safari 或 Chrome 開 https 網址。';return false}
+  $('lockMsg').textContent='解鎖中…';
+  const d=await openData(pw);
+  if(!d){$('lockMsg').textContent='密碼不對，再試一次';return false}
+  ({PLACES,S,DAYS}=d);
+  if(remember)ls.set('oki-pw',pw);
+  start();return true;
+}
+$('lockForm').addEventListener('submit',e=>{e.preventDefault();const pw=$('pw').value.trim();if(pw)tryOpen(pw,$('keep').checked);});
+const saved=ls.get('oki-pw',null);
+if(saved)tryOpen(saved,true).then(ok=>{if(!ok){try{localStorage.removeItem('oki-pw')}catch(e){}$('lockMsg').textContent=''}});
+$('reset').insertAdjacentHTML('afterend',' <button id="logout" type="button">登出（忘記密碼）</button>');
+$('logout').addEventListener('click',()=>{try{localStorage.removeItem('oki-pw')}catch(e){}location.reload()});
+}
+</script>
+</body>
+</html>
