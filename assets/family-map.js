@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id);
 const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
 const nameStorage='okinawa-family-display-name';
+const previousOrigin=document.querySelector('meta[name=family-previous-origin]')?.content;
 const mapHash='#family-map';
 const pollMs=3000;
 const positionOptions={enableHighAccuracy:false,maximumAge:5000,timeout:10000};
@@ -383,7 +384,9 @@ $('family-join').addEventListener('submit',event=>{
     setStatus('請貼上完整的家庭地圖邀請連結。');
     return;
   }
-  if(invite.origin!==location.origin||invite.pathname!==new URL('./',document.baseURI).pathname){
+  const currentInvite=invite.origin===location.origin&&invite.pathname===new URL('./',document.baseURI).pathname;
+  const previousInvite=invite.origin===previousOrigin&&invite.pathname==='/';
+  if(!currentInvite&&!previousInvite){
     setStatus('此連結屬於另一個網址。請從家人傳來的邀請連結開啟。');
     return;
   }

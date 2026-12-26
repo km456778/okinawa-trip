@@ -5,14 +5,19 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
+    "build:cloudflare": "node tools/build-cloudflare.mjs",
     "test": "node --test tests/family.test.mjs tests/durable-plan.test.mjs"
   },
   "dependencies": {
+    "@neondatabase/serverless": "1.2.2",
     "@redis/client": "6.4.0",
     "leaflet": "1.9.4",
     "pg": "8.23.1"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
   }
 }

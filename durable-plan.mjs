@@ -1,6 +1,7 @@
-import { createHash,randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { parsePlanUpdate } from './shared-plan.mjs';
+import { planRoomId,postgresPlanQueries } from './postgres-plan-queries.mjs';
 
 const SCHEMA=`
   CREATE TABLE IF NOT EXISTS trip_family_itinerary (
@@ -20,15 +21,10 @@ export async function openPostgresPlanStore(url,roomToken){
     connectionTimeoutMillis:8000,query_timeout:15000,idleTimeoutMillis:10000,
   });
   pool.on('error',()=>console.error('Idle itinerary database connection closed.'));
-  const roomId=createHash('sha256').update(roomToken).digest('base64url');
+  const roomId=planRoomId(roomToken);
   try{await pool.query(SCHEMA);}catch(error){await pool.end();throw error;}
-  async function stored(){
-    const result=await pool.query('SELECT revision, entries, ready FROM trip_family_itinerary WHERE room_id = $1',[roomId]);
-    const row=result.rows[0];
-    return row?{...row,revision:Number(row.revision)}:null;
-  }
   return {
-    stored,
+    ...postgresPlanQueries((text,values)=>pool.query(text,values),roomId),
     async stage(plan){
       const result=await pool.query(`
         INSERT INTO trip_family_itinerary (room_id, revision, entries, ready)
@@ -41,18 +37,6 @@ export async function openPostgresPlanStore(url,roomToken){
     async activate(){
       const result=await pool.query('UPDATE trip_family_itinerary SET ready=true WHERE room_id = $1',[roomId]);
       return result.rowCount===1;
-    },
-    async read(){
-      const row=await stored();
-      if(!row?.ready)throw new Error('Durable itinerary is not active.');
-      return row.revision?{revision:row.revision,entries:row.entries}:null;
-    },
-    async write(next,expected){
-      const result=await pool.query(`
-        UPDATE trip_family_itinerary SET revision=$2, entries=$3::jsonb
-        WHERE room_id=$1 AND ready AND revision=$4
-      `,[roomId,next.revision,JSON.stringify(next.entries),expected]);
-      return result.rowCount===1?'ok':'conflict';
     },
     close:()=>pool.end(),
   };

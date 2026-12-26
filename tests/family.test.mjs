@@ -124,6 +124,34 @@ test('serves the page and Leaflet without exposing the data or source tree',asyn
   assert.equal((await fetch(origin+'/.git/config')).status,404);
 });
 
+test('exports only an authorized roster for the move, with no coordinates',async()=>{
+  const key=secret(),share=secret();
+  const profile={name:'搬移名單驗收',lat:26.37,lng:127.74,accuracy:10};
+  assert.equal((await request('POST',{key,share,body:profile})).status,200);
+  const endpoint=origin+'/api/family/migration-roster';
+  assert.equal((await fetch(endpoint)).status,401);
+  const exported=await (await fetch(endpoint,{headers:{Authorization:'Bearer '+room}})).json();
+  assert.deepEqual(Object.keys(exported),['roster']);
+  const member=exported.roster.find(({name})=>name===profile.name);
+  assert.equal(member.state,'sharing');
+  assert.deepEqual(Object.keys(member).sort(),['id','lastPositionAt','name','state']);
+  assert.equal((await request('DELETE',{key,profile:true})).status,200);
+});
+
+test('offers the old-origin draft transfer and lets users return to the original planner',async()=>{
+  const moving=createTripServer({roomToken:room,moveOrigin:'https://fixture.workers.dev'});
+  await new Promise(resolve=>moving.listen(0,'127.0.0.1',resolve));
+  try{
+    const host='http://127.0.0.1:'+moving.address().port;
+    const bridge=await fetch(host+'/');
+    assert.equal(bridge.status,200);
+    assert.equal(bridge.headers.get('Cache-Control'),'no-store');
+    assert.match(await bridge.text(),/<meta name="legacy-target" content="https:\/\/fixture\.workers\.dev">/);
+    assert.match(await (await fetch(host+'/?legacy=1')).text(),/id="plan-import"/);
+    assert.equal((await fetch(host+'/assets/site-move.js')).status,200);
+  }finally{await new Promise(resolve=>moving.close(resolve));}
+});
+
 test('lets invited family members co-edit one itinerary and protects it from stale writes',async()=>{
   const editor=secret(),viewer=secret();
   const planRequest=(method,{key,token=room,body}={})=>{

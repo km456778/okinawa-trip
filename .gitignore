@@ -1,2 +1,5 @@
 src/data.json
 node_modules/
+.cf-assets/
+.wrangler/
+.dev.vars*
