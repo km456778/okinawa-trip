@@ -81,6 +81,10 @@ section h2 { font-size: clamp(1.5rem, 6vw, 2rem); }
 .dist { flex-shrink: 0; color: var(--sea); font-weight: 800; font-size: .83rem; }
 .sub { color: var(--muted); margin-top: 5px; overflow-wrap: anywhere; font-size: .83rem; }
 .note { font-size: .91rem; margin: 8px 0 11px; }
+.spot-intro { margin-top: 10px; font-size: .93rem; }
+.spot-intro + .note { color: var(--muted); font-size: .83rem; }
+.spot-tip { font-weight: 800; }
+.spot-place { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 0; color: var(--sea); font-size: .84rem; font-weight: 800; text-underline-offset: 3px; }
 .tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
 .tags:empty { display: none; }
 .tag { font-size: .73rem; font-weight: 600; background: var(--mist); border-radius: 99px; padding: 2px 8px; }
