@@ -63,9 +63,10 @@ function validPosition(body) {
     Number.isFinite(body.accuracy)&&body.accuracy>=0&&body.accuracy<=100000;
 }
 
-export function createTripServer({roomToken,now=Date.now,rosterStore}={}) {
+export function createTripServer({roomToken,now=Date.now,rosterStore,planStore}={}) {
   const roomDigest=digest(normalizeRoomToken(roomToken));
-  const plans=rosterStore?.plans??memoryPlanStore();
+  const plans=planStore??rosterStore?.plans??memoryPlanStore();
+  const planStorage=planStore?'postgres':rosterStore?'redis':'memory';
   const profiles=rosterStore?.profiles??new Map();
   const sessions=new Map();
   const retired=new Map();
@@ -121,6 +122,7 @@ export function createTripServer({roomToken,now=Date.now,rosterStore}={}) {
     const plan={revision:update.revision+1,entries:update.entries};
     const outcome=await plans.write(plan,update.revision);
     if(outcome==='conflict')return json(response,409,{error:'plan_changed'});
+    if(outcome==='migrating')return json(response,503,{error:'plan_migrating'});
     return json(response,200,snapshot(plan));
   }
 
@@ -213,7 +215,7 @@ export function createTripServer({roomToken,now=Date.now,rosterStore}={}) {
     response.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
     response.setHeader('Permissions-Policy','geolocation=(self)');
     const pathname=new URL(request.url,'http://local').pathname;
-    if(pathname==='/healthz'&&request.method==='GET')return json(response,200,{ok:true});
+    if(pathname==='/healthz'&&request.method==='GET')return json(response,200,{ok:true,planStorage});
     if(pathname==='/api/family'||pathname==='/api/family/profile')return family(request,response,pathname.endsWith('/profile'));
     if(pathname==='/api/family/itinerary')return familyPlan(request,response);
     const file=FILES.get(pathname);
@@ -237,6 +239,7 @@ export function createTripServer({roomToken,now=Date.now,rosterStore}={}) {
   server.on('close',()=>{
     clearInterval(cleanup);
     rosterStore?.close();
+    if(planStore)void planStore.close().catch(()=>{});
   });
   return server;
 }
@@ -248,7 +251,22 @@ if(typeof process!=='undefined'&&process.argv[1]&&import.meta.url===pathToFileUR
   const rosterStore=process.env.TRIP_ROSTER_REDIS_URL
     ?await (await import('./roster-store.mjs')).openRosterStore(process.env.TRIP_ROSTER_REDIS_URL,roomToken)
     :undefined;
-  createTripServer({roomToken,rosterStore}).listen(port,host,()=>{
+  let planStore;
+  if(process.env.TRIP_PLAN_DATABASE_URL){
+    const {openPostgresPlanStore,migratePlanStore}=await import('./durable-plan.mjs');
+    try{
+      planStore=await openPostgresPlanStore(process.env.TRIP_PLAN_DATABASE_URL,roomToken);
+      const outcome=await migratePlanStore(rosterStore?.plans,planStore);
+      console.log(outcome.migrated?'Durable family itinerary cutover completed.':'Durable family itinerary connected.');
+    }catch{
+      if(planStore)await planStore.close().catch(()=>{});
+      rosterStore?.close();
+      console.error('Could not start durable family itinerary storage. Check the target and migration state.');
+      process.exitCode=1;
+      throw new Error('Family itinerary storage did not start.');
+    }
+  }
+  createTripServer({roomToken,rosterStore,planStore}).listen(port,host,()=>{
     console.log('Okinawa trip server listening on '+host+':'+port);
   });
 }

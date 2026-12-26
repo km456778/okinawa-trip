@@ -48,6 +48,7 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
     const response=await fetch(new URL('./api/family/itinerary',document.baseURI),{
       method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(8000),
     });
+    if(response.status===503&&(await response.json().catch(()=>null))?.error==='plan_migrating')throw new Error('migration');
     if(!response.ok)throw new Error(response.status===409?'conflict':response.status===401?'invite':'network');
     return response.json();
   }
@@ -94,8 +95,9 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
         $('plan-error').textContent=message;
         notify(message);
       }else{
-        $('plan-error').textContent='暫時無法更新家庭行程，請稍後重試。';
-        notify('家庭行程暫時無法同步，請稍後重試。');
+        const message=error.message==='migration'?'雲端行程正在搬移，請稍後再更新。':'家庭行程暫時無法同步，請稍後重試。';
+        $('plan-error').textContent=message;
+        notify(message);
       }
       return false;
     }finally{

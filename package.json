@@ -5,11 +5,12 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test tests/family.test.mjs"
+    "test": "node --test tests/family.test.mjs tests/durable-plan.test.mjs"
   },
   "dependencies": {
     "@redis/client": "6.4.0",
-    "leaflet": "1.9.4"
+    "leaflet": "1.9.4",
+    "pg": "8.23.1"
   },
   "engines": {
     "node": ">=20"
