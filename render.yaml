@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: okinawa-trip-family
+    runtime: node
+    region: singapore
+    plan: free
+    branch: codex/mobile-trip-refresh
+    buildCommand: npm ci --ignore-scripts && npm test
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: TRIP_HOST
+        value: 0.0.0.0
+      - key: TRIP_ROOM_TOKEN
+        generateValue: true

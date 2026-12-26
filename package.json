@@ -1,0 +1,16 @@
+{
+  "name": "okinawa-trip",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/family.test.mjs"
+  },
+  "dependencies": {
+    "leaflet": "1.9.4"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

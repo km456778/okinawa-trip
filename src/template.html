@@ -2,133 +2,118 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11574e">
 <title>沖繩下一站</title>
-<meta name="claude:search" content="手機用的旅遊下一站推薦工具。按按鈕讀取目前位置，或選擇現在所在的景點，頁面依距離、營業時間和今晚住宿推薦接下來可以去的地方，並可一鍵開啟 Google 地圖或 Apple 地圖導航。像自駕旅行的隨身行程助理。">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#f4fbfb,#04232b);--sea:light-dark(#0a6c80,#0d4a58);--sea2:light-dark(#e2f3f4,#0a3440);--ink:light-dark(#0b2a31,#e6f6f7);--mute:light-dark(#4d6a70,#9fc2c8);--coral:#ff5a46;--card:light-dark(#fff,#08323d);--line:light-dark(#cfe6e8,#14505d)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3{margin:0;line-height:1.15}
-button,select{font:inherit;font-size:16px}
-button{cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:0 14px}
-button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
-.wrap{max-width:640px;margin:0 auto;padding:0 16px}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-</style>
+<link rel="stylesheet" href="assets/trip.css">
 </head>
-<body>
-
-<style>
-#lock{min-height:100vh;background:var(--sea);color:#fff;display:flex;align-items:center;justify-content:center;padding:24px}
-#lock form{width:100%;max-width:340px}
-#lock h1{font-size:34px;font-weight:900}
-#lock p{opacity:.9;margin:8px 0 20px}
-#pw{width:100%;min-height:52px;border-radius:12px;border:0;padding:0 14px;font-size:22px;letter-spacing:.3em;text-align:center;color:#0b2a31;background:#fff}
-#unlock{width:100%;margin-top:12px;background:var(--coral);color:#fff;font-weight:700;font-size:18px;min-height:52px}
-.keep{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:15px}
-.keep input{width:20px;height:20px}
-#lockMsg{min-height:1.5em;margin-top:10px;font-weight:700}
-body.locked header,body.locked main{display:none}
-body:not(.locked) #lock{display:none}
-</style>
-<div id="lock">
-  <form id="lockForm" autocomplete="off">
-    <h1>沖繩下一站</h1>
-    <p>家庭旅行專用，請輸入密碼</p>
-    <label for="pw" class="sr" style="position:absolute;left:-9999px">密碼</label>
-    <input id="pw" type="password" inputmode="numeric" maxlength="12" autocomplete="off">
-    <button id="unlock" type="submit">進入</button>
-    <label class="keep"><input type="checkbox" id="keep" checked>這台手機記住密碼</label>
-    <div id="lockMsg" role="status"></div>
-  </form>
-</div>
-<script>document.body.classList.add('locked')</script>
-
-<style>
-header{background:var(--sea);color:#fff;padding:22px 0 26px}
-header h1{font-size:34px;font-weight:900;letter-spacing:.02em}
-.meta{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px;font-size:15px;opacity:.92}
-.days{display:flex;gap:6px;overflow-x:auto;margin-top:14px;padding-bottom:2px}
-.days button{flex:none;background:rgba(255,255,255,.14);color:#fff;min-height:38px;font-size:14px}
-.days button[aria-pressed=true]{background:#fff;color:var(--sea);font-weight:700}
-.locate{margin-top:16px;background:rgba(255,255,255,.1);border-radius:16px;padding:14px}
-#gps{width:100%;background:var(--coral);color:#fff;font-weight:700;font-size:18px;min-height:52px;display:flex;align-items:center;justify-content:center;gap:8px}
-#gps svg{width:22px;height:22px}
-.pick{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}
-.pick select{flex:1;min-height:44px;border-radius:10px;border:0;padding:0 10px;background:#fff;color:#0b2a31}
-#status{margin-top:8px;font-size:14px;min-height:1.4em}
-</style>
-<header>
-  <div class="wrap">
-    <h1>沖繩下一站</h1>
-    <div class="meta"><span id="clock"></span><span id="tonight"></span></div>
-    <div class="days" id="days" role="group" aria-label="選擇日期"></div>
-    <div class="locate">
-      <button id="gps" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>讀取我現在的位置</button>
-      <div class="pick"><label for="here">或選我在：</label><select id="here"></select></div>
-      <div id="status"></div>
+<body class="locked">
+<div id="lock" class="coast">
+  <div class="lock-shell">
+    <div class="lock-intro">
+      <p class="overline">OKINAWA</p>
+      <h1>沖繩下一站</h1>
+      <p>家庭自駕行程</p>
     </div>
+    <form id="lockForm" autocomplete="off">
+      <label for="pw">行程密碼</label>
+      <input id="pw" type="password" inputmode="numeric" maxlength="12" autocomplete="off" required>
+      <button id="unlock" type="submit">打開行程</button>
+      <label class="keep"><input type="checkbox" id="keep">在這台裝置記住密碼</label>
+      <div id="lockMsg" role="status"></div>
+    </form>
+  </div>
+</div>
+
+<header class="coast">
+  <div class="wrap">
+    <div class="masthead"><span class="overline">OKINAWA</span><time id="clock"></time></div>
+    <h1>沖繩下一站</h1>
+    <p id="tonight"></p>
   </div>
 </header>
 
-<style>
-section{padding:22px 0 6px}
-section h2{font-size:22px;font-weight:900;margin-bottom:12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 14px 12px;margin-bottom:12px}
-.card.top{border:2px solid var(--coral)}
-.row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
-.card h3{font-size:19px;font-weight:700}
-.dist{font-weight:900;color:var(--coral);white-space:nowrap;font-size:17px}
-.sub{color:var(--mute);font-size:14px;margin-top:2px}
-.note{font-size:15px;margin:8px 0 10px}
-.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.tag{font-size:13px;background:var(--sea2);border-radius:999px;padding:2px 10px}
-.tag.warn{background:#ffe3df;color:#8a1d10}
-.acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px}
-.acts a,.acts button{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;text-decoration:none;font-weight:700;font-size:15px}
-.g{background:var(--sea);color:#fff}
-.a{background:var(--sea2);color:var(--ink)}
-.done{background:var(--coral);color:#fff}
-.empty{color:var(--mute);padding:8px 0 16px}
-.hint{font-size:13px;color:var(--mute);margin-top:-4px;margin-bottom:12px}
-</style>
-<main class="wrap">
-  <section>
-    <h2 id="recTitle">推薦下一站</h2>
+<main class="wrap" id="trip-view">
+  <div class="trip-controls">
+    <div class="date-row"><label for="days">行程日期</label><select id="days"></select></div>
+    <div class="date-row" id="preview" hidden><label for="preview-time">預覽時間</label><input id="preview-time" type="time" value="10:00"></div>
+    <div class="locate">
+      <button id="gps" type="button"><span class="glyph" aria-hidden="true">⌖</span>使用目前位置</button>
+      <label for="here" class="sr">手動選位置</label><select id="here"></select>
+    </div>
+    <p id="status" role="status"></p>
+  </div>
+
+  <section id="next-stop" aria-labelledby="recTitle">
+    <h2 id="recTitle" tabindex="-1">推薦下一站</h2>
     <p class="hint" id="recHint"></p>
+    <div class="feedback" id="arrival" hidden><p role="status" id="arrival-msg"></p><button id="undo" type="button">復原</button></div>
     <div id="rec"></div>
+    <details class="choice" id="more" hidden>
+      <summary id="more-label">其他推薦</summary>
+      <div id="alternatives"></div>
+    </details>
   </section>
 
-  <section>
-    <h2>今晚住宿</h2>
+  <section id="stay" aria-labelledby="stay-title">
+    <div class="section-head"><h2 id="stay-title">今晚住宿</h2></div>
     <div id="home"></div>
   </section>
 
-<style>
-.filters{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}
-.filters button{flex:none;background:var(--sea2);color:var(--ink);min-height:38px;font-size:14px}
-.filters button[aria-pressed=true]{background:var(--sea);color:#fff;font-weight:700}
-.list .card{padding:12px}
-.list .card.v{opacity:.55}
-.list h3{font-size:17px}
-footer{padding:20px 0 40px;color:var(--mute);font-size:13px}
-footer button{background:var(--sea2);color:var(--ink);margin-top:8px;font-size:14px}
-</style>
-  <section>
-    <h2>全部景點</h2>
-    <div class="filters" id="filters" role="group" aria-label="區域"></div>
-    <div class="list" id="all"></div>
+  <section id="spots" aria-labelledby="spots-title">
+    <div class="section-head"><h2 id="spots-title">全部景點</h2><span id="spot-count"></span></div>
+    <div class="filters" id="filters" role="group" aria-label="依地區篩選"></div>
+    <label class="visited"><input id="hide-visited" type="checkbox">只看還沒去的景點</label>
+    <div id="all"></div>
   </section>
 
   <footer>
-    座標為估算，用來排距離；實際導航以地圖 App 為準。營業時間為一般期間，出發前請再看官網。車程以一般道路加高速粗估。
-    <div><button id="reset" type="button">清除「已去過」紀錄</button></div>
+    <p>車程與座標為估算。導航請以地圖 App 為準，營業時間請在出發前確認。</p>
+    <div><button id="reset" type="button">清除到訪紀錄</button><button id="logout" type="button">鎖定行程</button></div>
   </footer>
 </main>
+
+<main class="wrap family-view" id="family-map" hidden>
+  <div class="section-head"><h2>家人地圖</h2><span id="family-count" aria-live="polite"></span></div>
+  <form class="card family-controls" id="family-join">
+    <label for="family-invite">家庭地圖邀請連結</label>
+    <div class="family-actions">
+      <input id="family-invite" type="url" inputmode="url" autocomplete="off" placeholder="貼上家人傳來的連結" required>
+      <button class="family-primary" type="submit">加入</button>
+    </div>
+  </form>
+  <div id="family-room" hidden>
+    <div class="card family-controls">
+      <label for="family-name">你的暱稱</label>
+      <div class="family-actions">
+        <input id="family-name" maxlength="24" autocomplete="off" placeholder="例如：小七">
+        <button class="family-primary" id="family-share" type="button">開始分享位置</button>
+      </div>
+      <p class="hint">分享時，持有邀請連結的人可看到你的位置。請保持網頁在前景，切到背景或鎖屏時可能暫停更新。</p>
+    </div>
+    <div class="family-map-frame">
+      <div id="family-map-canvas" aria-label="沖繩家人位置地圖"></div>
+      <button id="family-fit" type="button">查看所有人</button>
+    </div>
+    <p class="hint" id="family-empty">目前沒有人分享位置。</p>
+    <ul id="family-people" class="family-people" aria-label="分享位置的家人"></ul>
+    <div class="family-actions family-tools">
+      <button id="family-copy" type="button">複製邀請連結</button>
+      <button id="family-leave" type="button">離開家庭地圖</button>
+    </div>
+    <input id="family-invite-output" aria-label="家庭地圖邀請連結" readonly hidden>
+  </div>
+  <p class="family-status" id="family-status" role="status"></p>
+</main>
+
+<nav class="dock" aria-label="行程捷徑">
+  <div class="wrap">
+    <a href="#next-stop" aria-current="location"><span class="glyph" aria-hidden="true">➜</span>下一站</a>
+    <a href="#stay"><span class="glyph" aria-hidden="true">⌂</span>住宿</a>
+    <a href="#spots"><span class="glyph" aria-hidden="true">☷</span>景點</a>
+    <a href="#family-map"><span class="glyph" aria-hidden="true">⌖</span>地圖</a>
+  </div>
+</nav>
 
 <script>
 {
@@ -137,8 +122,9 @@ const AREAS=['全部','北部','中部','那霸','南部'];
 
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const H=window.claude?.hot;
-let st=Object.assign({day:'auto',here:null,area:'全部',visited:[]},ls.get('oki-state',{}),H?.data||{});
+let st=Object.assign({day:'auto',here:null,area:'全部',visited:[],hideVisited:false,previewTime:''},ls.get('oki-state',{}),H?.data||{});
 const save=()=>{ls.set('oki-state',st)};
+let lastArrival=null, gpsPending=false, locationRevision=0;
 H?.snapshot?.(()=>st);
 
 const $=i=>document.getElementById(i);
@@ -149,7 +135,7 @@ function jst(){
   return {md:p.month+'/'+p.day,min:(+p.hour)*60+(+p.minute),hm:p.hour.padStart(2,'0')+':'+p.minute.padStart(2,'0')};
 }
 function dayIdx(){
-  if(st.day!=='auto')return +st.day;
+  if(st.day!=='auto')return DAYS[Number(st.day)]?Number(st.day):-1;
   const i=DAYS.findIndex(x=>x.d===jst().md);return i;
 }
 function km(a,b){const R=6371,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lng-a.lng)*r;const x=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
@@ -187,64 +173,178 @@ function card(r,top){
   if(r.state==='early')tags='<span class="tag warn">'+hm(s.t[0])+' 才開</span>'+tags;
   if(v)tags='<span class="tag">已去過</span>'+tags;
   const open=s.t[0]<=420&&s.t[1]>=1110?'白天都可去':hm(s.t[0])+'–'+hm(s.t[1])+' 入場';
-  return '<div class="card'+(top?' top':'')+(v?' v':'')+'"><div class="row"><h3>'+esc(s.n)+'</h3>'+(r.m!=null?'<span class="dist">車程約 '+fmtMin(r.m)+'</span>':'')+'</div>'+
+  return '<article class="card'+(top?' top':'')+'">'+(top?'<p class="card-kicker">首選</p>':'')+'<div class="row"><h3>'+esc(s.n)+'</h3>'+(r.m!=null?'<span class="dist">車程約 '+fmtMin(r.m)+'</span>':'')+'</div>'+
   '<div class="sub">'+esc(s.a)+(r.d!=null?' · 直線 '+r.d.toFixed(1)+' km':'')+' · 建議停留 '+fmtMin(s.st)+' · '+open+'</div>'+
   '<div class="tags">'+tags+'</div><p class="note">'+esc(s.no)+'</p>'+
-  '<div class="acts"><a class="g" href="'+gUrl(s)+'" target="_blank" rel="noopener">Google 地圖</a><a class="a" href="'+aUrl(s)+'" target="_blank" rel="noopener">Apple 地圖</a><button class="done" type="button" data-arrive="'+s.id+'">'+(v?'在這':'到了')+'</button></div></div>';
+  '<div class="acts"><a class="g" href="'+gUrl(s)+'" target="_blank" rel="noopener">Google 地圖</a><a class="a" href="'+aUrl(s)+'" target="_blank" rel="noopener">Apple 地圖</a><button class="done" type="button" data-arrive="'+s.id+'">'+(v?'我在這裡':'我到了')+'</button></div></article>';
+}
+
+function setupControls(){
+  const days=DAYS.map((day,i)=>'<option value="'+i+'">'+esc(day.d+'（'+day.w+'）')+'</option>');
+  $('days').innerHTML='<option value="auto">自動選擇今天</option>'+days.join('');
+  const places=Object.entries(PLACES).concat(S.map(place=>[place.id,place]));
+  $('here').innerHTML='<option value="">手動選位置</option>'+places.map(([id,place])=>
+    '<option value="'+esc(id)+'">'+esc(place.n)+'</option>').join('');
+  $('filters').innerHTML=AREAS.map(area=>'<button type="button" data-area="'+area+'">'+area+'</button>').join('');
+}
+
+function placeCard(place,here,{kicker='',note='',arrival=''}={}){
+  const minutes=here?drive(km(here,place)):null;
+  return '<article class="card'+(kicker?' top':'')+'">'+
+    (kicker?'<p class="card-kicker">'+kicker+'</p>':'')+
+    '<div class="row"><h3>'+esc(place.n)+'</h3>'+(minutes==null?'':'<span class="dist">約 '+fmtMin(minutes)+'</span>')+'</div>'+
+    '<p class="sub">'+esc(place.q)+'</p>'+(note?'<p class="note">'+note+'</p>':'')+
+    '<div class="acts compact"><a class="g" href="'+esc(gUrl(place))+'" target="_blank" rel="noopener">Google 地圖</a>'+
+    '<a class="a" href="'+esc(aUrl(place))+'" target="_blank" rel="noopener">Apple 地圖</a>'+
+    (arrival?'<button class="done" type="button" data-arrive="'+esc(arrival)+'">我到了</button>':'')+'</div></article>';
 }
 
 function render(){
-  const t=jst(),di=dayIdx(),day=DAYS[di];
-  $('clock').textContent='沖繩時間 '+t.hm;
-  $('days').innerHTML=['auto',0,1,2,3,4].map(k=>{const lab=k==='auto'?'自動（依今天）':DAYS[k].d+'（'+DAYS[k].w+'）';return '<button type="button" data-day="'+k+'" aria-pressed="'+(String(st.day)===String(k))+'">'+lab+'</button>'}).join('');
-  const hotelKey=day?day.h:null, hotel=hotelKey?PLACES[hotelKey]:null;
-  $('tonight').textContent=day?(di===4?'今天 11:00 前還車':'今晚住：'+hotel.n.replace(/（.*/,'')+(hotelKey==='hotelN'?'・名護':'・那霸')):'不在旅行日期內 · 可在下方選一天預覽';
+  const t=jst(),di=dayIdx(),day=DAYS[di],here=hereObj();
+  const preview=!!day&&st.day!=='auto'&&day.d!==t.md;
+  const previewTime=st.previewTime||(di===0?'13:00':'10:00');
+  const [hours,minutes]=previewTime.split(':').map(Number);
+  const now=preview?hours*60+minutes:t.min;
+  const hotel=day?.h?PLACES[day.h]:null;
+  $('clock').textContent='沖繩 '+t.hm;
+  $('clock').dateTime=t.hm;
+  $('days').value=st.day==='auto'||di===-1?'auto':String(di);
+  $('preview').hidden=!preview;
+  $('preview-time').value=previewTime;
+  $('here').value=st.here&&!st.here.gps?st.here.id:'';
+  if(!gpsPending){
+    $('status').textContent=here?(st.here.gps?'目前位置 · GPS 已定位':'目前位置 · '+here.n):'使用定位或手動選位置，就能估算車程。';
+  }
+  $('tonight').textContent=di===4?'最後一天 · 11:00 前還車':hotel?'今晚住 · '+hotel.n.replace(/（.*/,''):'選擇日期即可預覽行程';
+  $('recTitle').textContent=di===4?'今天還車':'推薦下一站';
 
-  // place picker
-  const opts=[['','— 選擇 —']].concat(Object.entries(PLACES).map(([k,p])=>[k,p.n]),S.map(s=>[s.id,s.n]));
-  $('here').innerHTML=opts.map(([k,n])=>'<option value="'+k+'"'+(st.here&&!st.here.gps&&st.here.id===k?' selected':'')+'>'+esc(n)+'</option>').join('');
-
-  const here=hereObj();
-  $('status').textContent=here?(st.here.gps?'已用 GPS 定位（'+new Date(st.here.at).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'})+'）':'目前位置：'+here.n):'還沒有位置，按上方按鈕或選擇你在哪';
-
-  // rental return day
   if(di===4){
-    $('recTitle').textContent='今天：還車';
-    $('recHint').textContent='11:00 前要到租車店，路上先加滿油。時間夠的話，瀨長島離租車店很近。';
-    const p=PLACES.car,m=here?drive(km(here,p)):null;
-    $('rec').innerHTML='<div class="card top"><div class="row"><h3>'+p.n+'</h3>'+(m!=null?'<span class="dist">車程約 '+fmtMin(m)+'</span>':'')+'</div><div class="sub">'+esc(p.q)+'</div><p class="note">建議 10:30 到店。還車後搭店家接駁到機場。</p><div class="acts"><a class="g" href="'+gUrl(p)+'" target="_blank" rel="noopener">Google 地圖</a><a class="a" href="'+aUrl(p)+'" target="_blank" rel="noopener">Apple 地圖</a><span></span></div></div>';
-  } else {
-    $('recTitle').textContent='推薦下一站';
-    const rs=S.filter(s=>!st.visited.includes(s.id)).map(s=>evalSpot(s,here,t.min,hotel)).filter(r=>r.state!=='closed').sort((a,b)=>a.score-b.score).slice(0,3);
-    $('recHint').textContent=here?(t.min>=17*60?'傍晚了，優先推薦吃飯、看夕陽、離今晚住宿近的地方。':'依車程、營業時間、離今晚住宿多遠排序。'):'先給位置，才能依距離排序；下面先依熱門程度排。';
-    $('rec').innerHTML=rs.length?rs.map((r,i)=>card(r,i===0)).join(''):'<p class="empty">附近都去過或已打烊了，可以回住宿休息。</p>';
+    $('recHint').textContent='11:00 前抵達租車店，途中記得加滿油。';
+    $('rec').innerHTML=placeCard(PLACES.car,here,{kicker:'最後一站',note:'建議 10:30 到店。還車後搭接駁車到機場。'});
+    $('more').hidden=true;
+    $('alternatives').innerHTML='';
+  }else{
+    const ranked=S.filter(s=>!st.visited.includes(s.id))
+      .map(s=>evalSpot(s,here,now,hotel))
+      .filter(result=>result.state!=='closed')
+      .sort((a,b)=>Number(a.state==='early')-Number(b.state==='early')||a.score-b.score)
+      .slice(0,3);
+    const reason=here?'依車程、營業時間與住宿位置推薦。':'有位置後會加上車程，再重新排序。';
+    $('recHint').textContent=(preview?'以 '+previewTime+' 預覽。':'')+reason;
+    $('rec').innerHTML=ranked.length?card(ranked[0],true):'<p class="empty">目前沒有合適的景點。可以查看全部景點或回住宿休息。</p>';
+    $('more').hidden=ranked.length<2;
+    $('more-label').textContent='其他推薦（'+Math.max(0,ranked.length-1)+'）';
+    $('alternatives').innerHTML=ranked.slice(1).map(result=>card(result,false)).join('');
   }
 
-  // home
-  const hp=hotel&&di!==4?hotel:(di===4?null:null);
-  if(hp){const m=here?drive(km(here,hp)):null;
-    $('home').innerHTML='<div class="card"><div class="row"><h3>'+esc(hp.n)+'</h3>'+(m!=null?'<span class="dist">約 '+fmtMin(m)+'</span>':'')+'</div><div class="sub">'+esc(hp.q)+'</div><div class="acts" style="margin-top:10px"><a class="g" href="'+gUrl(hp)+'" target="_blank" rel="noopener">Google 地圖</a><a class="a" href="'+aUrl(hp)+'" target="_blank" rel="noopener">Apple 地圖</a><button class="done" type="button" data-arrive="'+hotelKey+'">到了</button></div></div>';
-  } else $('home').innerHTML='<p class="empty">'+(di===4?'最後一天，記得帶齊行李。':'選一個旅行日期就會顯示當晚住宿。')+'</p>';
+  $('home').innerHTML=hotel&&di!==4
+    ?placeCard(hotel,here,{arrival:day.h})
+    :'<p class="empty">'+(di===4?'今天還車後前往機場。':'選擇行程日期，就能查看當晚住宿。')+'</p>';
+  $('filters').querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.area===st.area)));
+  $('hide-visited').checked=st.hideVisited;
+  const all=S.filter(s=>(st.area==='全部'||s.a===st.area)&&(!st.hideVisited||!st.visited.includes(s.id)))
+    .map(s=>evalSpot(s,here,now,null))
+    .sort((a,b)=>(a.m??0)-(b.m??0));
+  $('spot-count').textContent=all.length+' 個景點';
+  $('all').innerHTML=all.length?all.map(result=>card(result,false)).join(''):'<p class="empty">這個篩選條件沒有景點。</p>';
+}
 
-  // list
-  $('filters').innerHTML=AREAS.map(a=>'<button type="button" data-area="'+a+'" aria-pressed="'+(st.area===a)+'">'+a+'</button>').join('');
-  const all=S.filter(s=>st.area==='全部'||s.a===st.area).map(s=>evalSpot(s,here,t.min,null)).sort((a,b)=>(a.m??0)-(b.m??0));
-  $('all').innerHTML=all.map(r=>card(r,false)).join('');
+function clearArrival(){
+  lastArrival=null;
+  $('arrival').hidden=true;
+  $('arrival-msg').textContent='';
+}
+
+function updateLocation(here){
+  locationRevision++;
+  clearArrival();
+  st.here=here;
+  save();
+  render();
+}
+
+function syncDock(){
+  const current=location.hash||'#next-stop';
+  document.body.classList.toggle('family-open',current==='#family-map');
+  $('trip-view').hidden=current==='#family-map';
+  $('family-map').hidden=current!=='#family-map';
+  document.querySelectorAll('.dock a').forEach(link=>{
+    if(link.hash===current)link.setAttribute('aria-current','location');
+    else link.removeAttribute('aria-current');
+  });
+}
+
+function showNext(){
+  if(location.hash!=='#next-stop')history.replaceState(null,'','#next-stop');
+  syncDock();
+  $('recTitle').focus({preventScroll:true});
+  $('next-stop').scrollIntoView();
 }
 
 document.addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.day!=null){st.day=b.dataset.day;save();render();}
-  else if(b.dataset.area){st.area=b.dataset.area;save();render();}
-  else if(b.dataset.arrive){const id=b.dataset.arrive;if(S.some(s=>s.id===id)&&!st.visited.includes(id))st.visited.push(id);st.here={id};save();render();window.scrollTo({top:0,behavior:'smooth'});}
-  else if(b.id==='reset'){st.visited=[];save();render();}
+  const b=e.target.closest('button');
+  if(!b)return;
+  if(b.dataset.area){
+    st.area=b.dataset.area;
+    save();
+    render();
+  }else if(b.dataset.arrive){
+    const id=b.dataset.arrive,spot=S.find(item=>item.id===id),place=spot||PLACES[id];
+    if(!place)return;
+    const previous={here:st.here,visited:[...st.visited]};
+    const atHotel=!!b.closest('#home');
+    if(spot&&!st.visited.includes(id))st.visited.push(id);
+    updateLocation({id});
+    lastArrival=previous;
+    if(atHotel){
+      $('home').before($('arrival'));
+      $('home').querySelector('[data-arrive]').focus();
+    }else{
+      $('rec').before($('arrival'));
+      showNext();
+    }
+    $('arrival').hidden=false;
+    $('arrival-msg').textContent='位置已更新 · '+place.n;
+  }else if(b.id==='undo'&&lastArrival){
+    const atHotel=!!b.closest('#stay');
+    st.visited=lastArrival.visited;
+    updateLocation(lastArrival.here);
+    if(atHotel)$('home').querySelector('[data-arrive]')?.focus();
+    else showNext();
+  }else if(b.id==='reset'&&st.visited.length&&confirm('要清除這台裝置的到訪紀錄嗎？')){
+    st.visited=[];
+    clearArrival();
+    save();
+    render();
+  }
 });
-$('here').addEventListener('change',e=>{st.here=e.target.value?{id:e.target.value}:null;save();render();});
+
+$('days').addEventListener('change',e=>{st.day=e.target.value;st.previewTime='';clearArrival();save();render();});
+$('preview-time').addEventListener('change',e=>{if(e.target.value){st.previewTime=e.target.value;save();render();}});
+$('hide-visited').addEventListener('change',e=>{st.hideVisited=e.target.checked;save();render();});
+$('here').addEventListener('change',e=>updateLocation(e.target.value?{id:e.target.value}:null));
+window.addEventListener('hashchange',syncDock);
+
 $('gps').addEventListener('click',()=>{
-  const fail=()=>{$('status').textContent='這裡讀不到定位（在 Claude 裡開會被擋）。請用上方選單選你在哪，或到點後按「到了」。'};
+  const revision=++locationRevision;
+  const finish=()=>{
+    gpsPending=false;
+    $('gps').disabled=false;
+    if(revision!==locationRevision){render();return false;}
+    return true;
+  };
+  const fail=()=>{
+    if(finish())$('status').textContent='無法取得位置。請確認瀏覽器定位權限，或手動選位置。';
+  };
   if(!navigator.geolocation)return fail();
-  $('status').textContent='定位中…';
-  try{navigator.geolocation.getCurrentPosition(p=>{st.here={gps:true,n:'目前位置',lat:p.coords.latitude,lng:p.coords.longitude,at:Date.now()};save();render();},fail,{enableHighAccuracy:true,timeout:10000,maximumAge:60000});}catch(err){fail();}
+  gpsPending=true;
+  $('gps').disabled=true;
+  $('status').textContent='正在讀取位置…';
+  try{
+    navigator.geolocation.getCurrentPosition(p=>{
+      if(finish())updateLocation({gps:true,n:'目前位置',lat:p.coords.latitude,lng:p.coords.longitude,at:Date.now()});
+    },fail,{enableHighAccuracy:true,timeout:10000,maximumAge:60000});
+  }catch(err){fail();}
 });
 const ENC=/*ENC*/null;
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -263,22 +363,67 @@ async function openData(pw){
   return null;
 }
 let started=false;
-const start=()=>{if(started)return;started=true;document.body.classList.remove('locked');render();setInterval(render,60000);};
+const start=()=>{
+  if(started)return;
+  started=true;
+  setupControls();
+  render();
+  syncDock();
+  document.body.classList.remove('locked');
+  window.dispatchEvent(new Event('trip:unlocked'));
+  setInterval(()=>{
+    if(!document.activeElement.closest('main'))render();
+  },60000);
+};
+
 async function tryOpen(pw,remember){
-  if(!crypto?.subtle){$('lockMsg').textContent='這個瀏覽器不支援解密，請用 Safari 或 Chrome 開 https 網址。';return false}
-  $('lockMsg').textContent='解鎖中…';
-  const d=await openData(pw);
-  if(!d){$('lockMsg').textContent='密碼不對，再試一次';return false}
-  ({PLACES,S,DAYS}=d);
-  if(remember)ls.set('oki-pw',pw);
-  start();return true;
+  const unlock=$('unlock');
+  if(unlock.disabled||started)return false;
+  if(!globalThis.crypto?.subtle){
+    $('lockMsg').textContent='請用 Safari 或 Chrome 透過 HTTPS 打開行程。';
+    return false;
+  }
+  unlock.disabled=true;
+  $('lockMsg').textContent='正在打開行程…';
+  try{
+    const data=await openData(pw);
+    if(!data){
+      $('lockMsg').textContent='密碼不正確，請再試一次。';
+      return false;
+    }
+    ({PLACES,S,DAYS}=data);
+    if(remember)ls.set('oki-pw',pw);
+    $('pw').value='';
+    start();
+    return true;
+  }finally{
+    unlock.disabled=false;
+  }
 }
-$('lockForm').addEventListener('submit',e=>{e.preventDefault();const pw=$('pw').value.trim();if(pw)tryOpen(pw,$('keep').checked);});
+
+$('lockForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const pw=$('pw').value.trim();
+  if(pw&&!(await tryOpen(pw,$('keep').checked))&&!started)$('pw').select();
+});
 const saved=ls.get('oki-pw',null);
-if(saved)tryOpen(saved,true).then(ok=>{if(!ok){try{localStorage.removeItem('oki-pw')}catch(e){}$('lockMsg').textContent=''}});
-$('reset').insertAdjacentHTML('afterend',' <button id="logout" type="button">登出（忘記密碼）</button>');
-$('logout').addEventListener('click',()=>{try{localStorage.removeItem('oki-pw')}catch(e){}location.reload()});
+if(saved){
+  $('keep').checked=true;
+  tryOpen(saved,true).then(ok=>{
+    if(!ok){
+      try{localStorage.removeItem('oki-pw')}catch(e){}
+      $('keep').checked=false;
+      $('lockMsg').textContent='';
+    }
+  });
+}
+$('logout').addEventListener('click',()=>{
+  window.dispatchEvent(new Event('trip:locking'));
+  try{localStorage.removeItem('oki-pw')}catch(e){}
+  location.reload();
+});
 }
 </script>
+<script type="module" src="assets/family-map.js"></script>
 </body>
 </html>
