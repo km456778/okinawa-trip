@@ -254,14 +254,17 @@ if(typeof process!=='undefined'&&process.argv[1]&&import.meta.url===pathToFileUR
   let planStore;
   if(process.env.TRIP_PLAN_DATABASE_URL){
     const {openPostgresPlanStore,migratePlanStore}=await import('./durable-plan.mjs');
+    let phase='postgres_connection';
     try{
       planStore=await openPostgresPlanStore(process.env.TRIP_PLAN_DATABASE_URL,roomToken);
+      phase='migration';
       const outcome=await migratePlanStore(rosterStore?.plans,planStore);
       console.log(outcome.migrated?'Durable family itinerary cutover completed.':'Durable family itinerary connected.');
-    }catch{
+    }catch(error){
       if(planStore)await planStore.close().catch(()=>{});
       rosterStore?.close();
-      console.error('Could not start durable family itinerary storage. Check the target and migration state.');
+      const code=typeof error?.code==='string'&&/^[A-Z0-9_]{2,32}$/.test(error.code)?error.code:'unknown';
+      console.error('Durable itinerary startup failed ('+phase+', '+code+').');
       process.exitCode=1;
       throw new Error('Family itinerary storage did not start.');
     }
