@@ -15,20 +15,50 @@ before(async()=>{
 });
 after(async()=>{await new Promise(resolve=>server.close(resolve));});
 
-function request(method,{roomToken=room,key,share,body}={}){
+function request(method,{roomToken=room,key,share,body,profile=false}={}){
   const headers={Authorization:'Bearer '+roomToken};
   if(key)headers['X-Device-Key']=key;
   if(share)headers['X-Share-Key']=share;
   if(body)headers['Content-Type']='application/json';
-  return fetch(origin+'/api/family',{method,headers,body:body&&JSON.stringify(body)});
+  return fetch(origin+'/api/family'+(profile?'/profile':''),{method,headers,body:body&&JSON.stringify(body)});
 }
 
 test('requires a valid invite and validates submitted coordinates',async()=>{
   assert.equal((await fetch(origin+'/api/family')).status,401);
   assert.equal((await request('GET',{roomToken:secret()})).status,401);
+  assert.equal((await request('PUT',{roomToken:secret(),key:secret(),profile:true,body:{name:'外人'}})).status,401);
   const invalid=await request('POST',{key:secret(),share:secret(),body:{name:'A',lat:91,lng:127,accuracy:5}});
   assert.equal(invalid.status,400);
   assert.deepEqual((await (await request('GET')).json()).members,[]);
+});
+
+test('keeps the family roster independent from positions and preserves the last update',async()=>{
+  const key=secret(),share=secret();
+  const profileOptions={key,profile:true};
+  const roomState=async()=>(await request('GET')).json();
+  const registered=await request('PUT',{...profileOptions,body:{name:'只看地圖'}});
+  assert.equal(registered.status,200);
+  const {id}=await registered.json();
+  const rosterMember=async()=>(await roomState()).roster.find(member=>member.id===id);
+  assert.deepEqual(await rosterMember(),{id,name:'只看地圖',state:'never',lastPositionAt:null});
+  assert.equal((await roomState()).members.length,0);
+  const position={name:'只看地圖',lat:26.32,lng:127.8,accuracy:10};
+  assert.equal((await request('POST',{key,share,body:position})).status,200);
+  const firstTime=time;
+  const live=await rosterMember();
+  assert.deepEqual(live,{id,name:'只看地圖',state:'sharing',lastPositionAt:firstTime});
+  time+=50000;
+  assert.equal((await roomState()).members.length,0);
+  assert.deepEqual(await rosterMember(),{...live,state:'stale'});
+  assert.equal((await request('PUT',{key,share,body:position})).status,200);
+  const lastTime=time;
+  assert.equal((await request('DELETE',{key,share})).status,200);
+  time+=5000;
+  assert.equal((await request('PUT',{...profileOptions,body:{name:'改名後'}})).status,200);
+  assert.deepEqual(await rosterMember(),{id,name:'改名後',state:'stopped',lastPositionAt:lastTime});
+  assert.equal((await roomState()).members.length,0);
+  assert.equal((await request('DELETE',profileOptions)).status,200);
+  assert.equal(await rosterMember(),undefined);
 });
 
 test('shares only latest positions, stops one device, and expires silent devices',async()=>{

@@ -125,8 +125,20 @@ footer div { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
 .family-map-frame { position: relative; border: 1px solid var(--line); border-radius: 17px; overflow: hidden; background: #dceced; }
 #family-map-canvas { height: clamp(250px, 52svh, 470px); isolation: isolate; }
 #family-fit { position: absolute; top: 8px; right: 8px; z-index: 1; background: var(--card); box-shadow: var(--shadow); }
-.family-people { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; padding: 0; }
-.family-people button::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--pin); }
+.family-roster { margin: 10px 0; }
+.family-roster #family-roster-count { color: var(--muted); font-size: .81rem; }
+.family-people { list-style: none; margin: 0; padding: 0; }
+.family-person { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 0; }
+.family-person + .family-person { border-top: 1px solid var(--line); }
+.family-person-info { min-width: 0; overflow-wrap: anywhere; }
+.family-person-name { font-weight: 800; }
+.family-person-meta { color: var(--muted); font-size: .78rem; margin-top: 3px; }
+.family-person-meta time { font-variant-numeric: tabular-nums; }
+.family-person-state { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 20px; background: #eeefe9; color: #425550; font-size: .73rem; white-space: nowrap; }
+.family-person-state[data-state="sharing"] { background: var(--mist); color: var(--sea); }
+.family-person-state[data-state="stale"] { background: #fff1dc; color: #774615; }
+.family-person button { flex: 0 0 auto; }
+.family-tools { margin-top: 10px; }
 .family-status { margin: 8px 0; font-size: .86rem; color: var(--sea); }
 #family-invite-output { margin-top: 8px; width: 100%; }
 @media (min-width: 640px) {

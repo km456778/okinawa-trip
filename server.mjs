@@ -10,6 +10,7 @@ const RETIRED_MS = 120_000;
 const SESSION_MS = 15 * 60_000;
 const MAX_ACTIVE = 12;
 const MAX_RETIRED = 120;
+const MAX_MEMBERS = 40;
 const BODY_LIMIT = 1024;
 const FILES = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -59,8 +60,9 @@ function validPosition(body) {
     Number.isFinite(body.accuracy)&&body.accuracy>=0&&body.accuracy<=100000;
 }
 
-export function createTripServer({roomToken,now=Date.now}={}) {
+export function createTripServer({roomToken,now=Date.now,rosterStore}={}) {
   const roomDigest=digest(normalizeRoomToken(roomToken));
+  const profiles=rosterStore?.profiles??new Map();
   const sessions=new Map();
   const retired=new Map();
   const expire=()=>{
@@ -74,25 +76,67 @@ export function createTripServer({roomToken,now=Date.now}={}) {
   const cleanup=setInterval(expire,5000);
   cleanup.unref();
 
-  async function family(request,response){
+  function saveProfile(id,profile){
+    profiles.set(id,profile);
+    return rosterStore?.write(id,profile);
+  }
+
+  function memberState(id,profile){
+    if(sessions.get(id)?.position)return 'sharing';
+    if(profile.lastPositionAt===null)return 'never';
+    return profile.stopped?'stopped':'stale';
+  }
+
+  function retire(id,lease,time){
+    const key=id+':'+lease;
+    if(!retired.has(key)&&retired.size>=MAX_RETIRED)return false;
+    retired.set(key,time+RETIRED_MS);
+    return true;
+  }
+
+  async function family(request,response,isProfile){
     const auth=request.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     if(!auth||!timingSafeEqual(roomDigest,digest(auth)))return json(response,401,{error:'invalid_invite'});
     expire();
     const method=request.method;
-    if(method==='GET'){
+    if(method==='GET'&&!isProfile){
       const members=[];
       for(const [id,session] of sessions){
-        if(session.position)members.push({id,name:session.name,...session.position});
+        const profile=profiles.get(id);
+        if(session.position&&profile)members.push({id,name:profile.name,...session.position});
       }
-      return json(response,200,{serverTime:now(),members});
+      const roster=[...profiles].map(([id,profile])=>({
+        id,name:profile.name,lastPositionAt:profile.lastPositionAt,state:memberState(id,profile),
+      }));
+      return json(response,200,{serverTime:now(),members,roster});
     }
     if(!['POST','PUT','PATCH','DELETE'].includes(method))return json(response,405,{error:'method_not_allowed'});
 
     const device=request.headers['x-device-key'];
     if(!SECRET.test(typeof device==='string'?device:''))return json(response,400,{error:'invalid_device'});
+    const id=createHmac('sha256',roomDigest).update(device).digest('base64url');
+    if(isProfile){
+      if(method==='PUT'){
+        const name=displayName((await readBody(request))?.name);
+        if(!name)return json(response,400,{error:'invalid_name'});
+        const profile=profiles.get(id);
+        if(!profile&&profiles.size>=MAX_MEMBERS)return json(response,429,{error:'roster_full'});
+        await saveProfile(id,{lastPositionAt:null,stopped:false,...profile,name});
+        return json(response,200,{id});
+      }
+      if(method==='DELETE'){
+        const session=sessions.get(id);
+        if(session&&!retire(id,session.lease,now()))return json(response,429,{error:'room_busy'});
+        sessions.delete(id);
+        profiles.delete(id);
+        await rosterStore?.remove(id);
+        return json(response,200,{ok:true});
+      }
+      return json(response,405,{error:'method_not_allowed'});
+    }
+
     const share=request.headers['x-share-key'];
     if(!SECRET.test(typeof share==='string'?share:''))return json(response,400,{error:'share_key_required'});
-    const id=createHmac('sha256',roomDigest).update(device).digest('base64url');
     const lease=digest(share).toString('base64url');
     const retirement=id+':'+lease;
     const body=method==='DELETE'?null:await readBody(request);
@@ -102,34 +146,37 @@ export function createTripServer({roomToken,now=Date.now}={}) {
     expire();
     const time=now();
     let session=sessions.get(id);
+    const profile=profiles.get(id);
 
     if(method==='DELETE'){
       const removed=session?.lease===lease;
-      if(removed)sessions.delete(id);
-      if(!retired.has(retirement)&&retired.size>=MAX_RETIRED){
-        return removed?json(response,200,{ok:true}):json(response,429,{error:'room_busy'});
+      const retiredNow=retire(id,lease,time);
+      if(removed){
+        sessions.delete(id);
+        if(profile)await saveProfile(id,{...profile,stopped:true});
       }
-      retired.set(retirement,time+RETIRED_MS);
+      if(!removed&&!retiredNow)return json(response,429,{error:'room_busy'});
       return json(response,200,{ok:true});
     }
     if(retired.has(retirement))return json(response,409,{error:session?'share_replaced':'share_inactive'});
     if(method==='POST'){
       if(!session&&sessions.size>=MAX_ACTIVE)return json(response,429,{error:'room_full'});
-      if(session&&session.lease!==lease){
-        if(retired.size>=MAX_RETIRED)return json(response,429,{error:'room_busy'});
-        retired.set(id+':'+session.lease,time+RETIRED_MS);
-      }
+      if(!profile&&profiles.size>=MAX_MEMBERS)return json(response,429,{error:'roster_full'});
+      if(session&&session.lease!==lease&&!retire(id,session.lease,time))return json(response,429,{error:'room_busy'});
       if(!session||session.lease!==lease){
-        session={lease,name,touchedAt:time,position:null};
+        session={lease,touchedAt:time,position:null};
         sessions.set(id,session);
       }
     }else if(session?.lease!==lease){
       return json(response,409,{error:session?'share_replaced':'share_inactive'});
     }
-    session.name=name;
-    if(method==='PATCH')return json(response,200,{id});
+    if(method==='PATCH'){
+      await saveProfile(id,{...profile,name});
+      return json(response,200,{id});
+    }
     session.touchedAt=time;
     session.position={lat:body.lat,lng:body.lng,accuracy:body.accuracy,updatedAt:time};
+    await saveProfile(id,{name:profile?.name??name,lastPositionAt:time,stopped:false});
     return json(response,200,{id});
   }
 
@@ -139,7 +186,7 @@ export function createTripServer({roomToken,now=Date.now}={}) {
     response.setHeader('Permissions-Policy','geolocation=(self)');
     const pathname=new URL(request.url,'http://local').pathname;
     if(pathname==='/healthz'&&request.method==='GET')return json(response,200,{ok:true});
-    if(pathname==='/api/family')return family(request,response);
+    if(pathname==='/api/family'||pathname==='/api/family/profile')return family(request,response,pathname.endsWith('/profile'));
     const file=FILES.get(pathname);
     if(!file||!['GET','HEAD'].includes(request.method))return json(response,404,{error:'not_found'});
     const path=new URL(file[0],import.meta.url);
@@ -158,14 +205,21 @@ export function createTripServer({roomToken,now=Date.now}={}) {
       else json(response,500,{error:'server_error'});
     });
   });
-  server.on('close',()=>clearInterval(cleanup));
+  server.on('close',()=>{
+    clearInterval(cleanup);
+    rosterStore?.close();
+  });
   return server;
 }
 
 if(typeof process!=='undefined'&&process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const port=Number(process.env.PORT||8080);
   const host=process.env.TRIP_HOST||'127.0.0.1';
-  createTripServer({roomToken:process.env.TRIP_ROOM_TOKEN}).listen(port,host,()=>{
+  const roomToken=normalizeRoomToken(process.env.TRIP_ROOM_TOKEN);
+  const rosterStore=process.env.TRIP_ROSTER_REDIS_URL
+    ?await (await import('./roster-store.mjs')).openRosterStore(process.env.TRIP_ROSTER_REDIS_URL,roomToken)
+    :undefined;
+  createTripServer({roomToken,rosterStore}).listen(port,host,()=>{
     console.log('Okinawa trip server listening on '+host+':'+port);
   });
 }

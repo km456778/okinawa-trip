@@ -90,20 +90,23 @@
           <input id="family-name" maxlength="24" placeholder="例如：小七" aria-describedby="family-name-hint" required>
           <button id="family-save-name" type="submit">儲存暱稱</button>
         </div>
-        <p class="hint" id="family-name-hint">家人會在地圖標記上看到這個暱稱。</p>
+        <p class="hint" id="family-name-hint">儲存後會加入家庭成員清單。分享位置時，地圖標記會顯示這個暱稱。</p>
       </form>
       <button class="family-primary family-share" id="family-share" type="button">開始分享位置</button>
       <p class="hint">分享時，持有邀請連結的人可看到你的位置。請保持網頁在前景，切到背景或鎖屏時可能暫停更新。</p>
     </div>
+    <section class="family-roster card" aria-labelledby="family-roster-title">
+      <div class="section-head"><h3 id="family-roster-title">家庭成員</h3><span id="family-roster-count"></span></div>
+      <p class="hint" id="family-empty">還沒有成員儲存暱稱。</p>
+      <ul id="family-people" class="family-people" aria-label="家庭成員與位置分享狀態"></ul>
+    </section>
     <div class="family-map-frame">
       <div id="family-map-canvas" aria-label="沖繩家人位置地圖"></div>
       <button id="family-fit" type="button">查看所有人</button>
     </div>
-    <p class="hint" id="family-empty">目前沒有人分享位置。</p>
-    <ul id="family-people" class="family-people" aria-label="分享位置的家人"></ul>
     <div class="family-actions family-tools">
       <button id="family-copy" type="button">複製邀請連結</button>
-      <button id="family-leave" type="button">離開家庭地圖</button>
+      <button id="family-leave" type="button">退出家庭清單</button>
     </div>
     <input id="family-invite-output" aria-label="家庭地圖邀請連結" readonly hidden>
   </div>

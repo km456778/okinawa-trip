@@ -7,12 +7,16 @@ const mapHash='#family-map';
 const pollMs=3000;
 const positionOptions={enableHighAccuracy:false,maximumAge:5000,timeout:10000};
 const colors=['#11574e','#a14b20','#285998','#7c4059','#644586','#906426'];
-let token='',connected=false,polling=false,current=null,stopping=false,savingName=false,fallbackDevice='';
-let map,markers,mapSetup,needsFit=true,lastData=[];
+const memberLabels={sharing:'分享中',stopped:'已停止分享',stale:'位置未更新',never:'尚未分享'};
+const locationClock=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+let token='',connected=false,polling=false,current=null,stopping=false,savingName=false,leaving=false,fallbackDevice='';
+let profile=null,profileQueue=Promise.resolve(),savedName='';
+let map,markers,mapSetup,needsFit=true,lastData=[],lastRoster=[];
 
 function setStatus(message){$('family-status').textContent=message;}
 
 function rememberRoom(value){
+  if(token!==value)profile=null;
   token=value;
   try{
     if(value)sessionStorage.setItem(keyName,value);
@@ -33,14 +37,14 @@ function importInvite(){
   window.dispatchEvent(new Event('hashchange'));
 }
 
-async function api(method,room,session,body,{keepalive=false}={}){
+async function api(method,room,session,body,{keepalive=false,profileOnly=false}={}){
   const headers={Authorization:'Bearer '+room,Accept:'application/json'};
   if(session){
     headers['X-Device-Key']=session.device;
-    headers['X-Share-Key']=session.share;
+    if(session.share)headers['X-Share-Key']=session.share;
   }
   if(body)headers['Content-Type']='application/json';
-  const result=await fetch(new URL('./api/family',document.baseURI),{
+  const result=await fetch(new URL(profileOnly?'./api/family/profile':'./api/family',document.baseURI),{
     method,headers,body:body?JSON.stringify(body):undefined,
     cache:'no-store',keepalive,signal:AbortSignal.timeout(6000),
   });
@@ -55,10 +59,10 @@ function updateControls(){
   $('family-join').hidden=connected;
   $('family-room').hidden=!connected;
   $('family-share').textContent=current?'停止分享位置':'開始分享位置';
-  $('family-share').disabled=stopping;
-  $('family-name').disabled=savingName;
-  $('family-save-name').disabled=savingName;
-  $('family-leave').disabled=stopping;
+  $('family-share').disabled=stopping||leaving;
+  $('family-name').disabled=savingName||leaving;
+  $('family-save-name').disabled=savingName||leaving;
+  $('family-leave').disabled=stopping||savingName||leaving;
 }
 
 async function initMap(){
@@ -89,35 +93,69 @@ async function initMap(){
   try{await mapSetup;}finally{mapSetup=null;}
 }
 
-function timeLabel(seconds){
-  if(seconds<10)return '剛剛更新';
-  return seconds+' 秒前';
+function memberLabel(member){
+  return member.name+(member.id===(profile?.id??current?.id)?'（你）':'');
 }
 
-function drawMembers(data){
+function drawMembers(data,roster){
   lastData=data;
+  lastRoster=roster;
   const focused=document.activeElement.dataset.member;
   $('family-count').textContent=data.length+' 人分享中';
-  $('family-empty').hidden=data.length>0;
+  $('family-roster-count').textContent=roster.length+' 位成員';
+  $('family-empty').hidden=roster.length>0;
   $('family-people').replaceChildren();
   markers?.clearLayers();
-  for(const member of data){
-    const mine=member.id===current?.id;
-    const label=member.name+(mine?'（你）':'');
-    const age=timeLabel(member.age);
-    const color=colors[member.id.charCodeAt(0)%colors.length];
+  const live=new Map(data.map(member=>[member.id,member]));
+  const people=[...roster].sort((a,b)=>Number(live.has(b.id))-Number(live.has(a.id)));
+  for(const person of people){
+    const position=live.get(person.id);
     const row=document.createElement('li');
-    const button=document.createElement('button');
-    button.type='button';
-    button.dataset.member=member.id;
-    button.textContent=label+' · '+age;
-    button.style.setProperty('--pin',color);
-    button.addEventListener('click',()=>map?.setView([member.lat,member.lng],15));
-    row.append(button);
+    row.className='family-person';
+    row.dataset.member=person.id;
+    const info=document.createElement('div');
+    info.className='family-person-info';
+    const name=document.createElement('span');
+    name.className='family-person-name';
+    name.textContent=memberLabel(person);
+    const status=document.createElement('span');
+    status.className='family-person-state';
+    status.dataset.state=person.state;
+    status.textContent=memberLabels[person.state];
+    const meta=document.createElement('p');
+    meta.className='family-person-meta';
+    if(person.lastPositionAt===null){
+      meta.textContent='尚無位置更新';
+    }else{
+      const time=document.createElement('time');
+      const date=new Date(person.lastPositionAt);
+      time.dateTime=date.toISOString();
+      time.textContent=locationClock.format(date);
+      meta.append('最後定位　',time,'（日本時間）');
+    }
+    info.append(name,status,meta);
+    row.append(info);
+    if(position){
+      const button=document.createElement('button');
+      button.type='button';
+      button.dataset.member=person.id;
+      button.textContent='看地圖';
+      button.setAttribute('aria-label','在地圖上查看'+memberLabel(person));
+      button.addEventListener('click',()=>{
+        if(!map)return;
+        $('family-map-canvas').scrollIntoView({block:'center'});
+        map.setView([position.lat,position.lng],15);
+      });
+      row.append(button);
+    }
     $('family-people').append(row);
+  }
+  for(const member of data){
+    const mine=member.id===(profile?.id??current?.id);
+    const color=colors[member.id.charCodeAt(0)%colors.length];
     if(markers){
       const popup=document.createElement('span');
-      popup.textContent=label;
+      popup.textContent=memberLabel(member);
       window.L.circleMarker([member.lat,member.lng],{
         radius:mine?10:8,color:'#fff',weight:2,fillColor:color,fillOpacity:1,
       }).addTo(markers).bindTooltip(popup,{direction:'top',permanent:true,offset:[0,-9]});
@@ -127,7 +165,7 @@ function drawMembers(data){
     needsFit=false;
     fitMembers();
   }
-  if(focused)$('family-people').querySelector('[data-member="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
+  if(focused)$('family-people').querySelector('button[data-member="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
 }
 
 function fitMembers(){
@@ -141,22 +179,29 @@ function inMap(){
 }
 
 async function poll(){
-  if(!token||polling||!inMap())return;
+  if(!token||polling||leaving||!inMap())return;
   polling=true;
   const room=token;
   try{
-    const {members,serverTime}=await api('GET',room);
+    let {members,roster}=await api('GET',room);
     if(token!==room)return;
     const joined=!connected;
     connected=true;
     updateControls();
-    const data=members.map(member=>({...member,age:Math.max(0,Math.floor((serverTime-member.updatedAt)/1000))}));
+    if(savedName&&!savingName&&!leaving&&(!profile||!roster.some(member=>member.id===profile.id))){
+      try{
+        const existing=await registerProfile(room,savedName);
+        if(existing&&token===room)({members,roster}=await api('GET',room));
+      }catch{
+        if(token===room)setStatus('暱稱暫時無法加入家庭清單，連線恢復後會再試。');
+      }
+    }
     try{await initMap();}catch{
       if(token===room)setStatus('底圖暫時無法載入，仍可查看分享名單。');
     }
     if(token!==room)return;
     if(inMap())map?.invalidateSize({pan:false});
-    drawMembers(data);
+    if(!leaving)drawMembers(members,roster);
     if(!current&&!stopping&&map&&(joined||$('family-status').textContent.startsWith('家庭地圖服務目前連不上')))setStatus('');
   }catch(error){
     if(token!==room)return;
@@ -169,7 +214,7 @@ async function poll(){
     }else{
       setStatus('家庭地圖服務目前連不上；連線恢復後會自動更新。');
     }
-    drawMembers([]);
+    drawMembers([],[]);
   }finally{polling=false;}
 }
 
@@ -194,6 +239,21 @@ function deviceKey(){
   return navigator.locks?navigator.locks.request(deviceStorage,readDeviceKey):readDeviceKey();
 }
 
+function registerProfile(room,name){
+  const save=profileQueue.then(async()=>{
+    if(token!==room||leaving)return null;
+    let device;
+    try{device=await deviceKey();}catch{device=readDeviceKey();}
+    if(token!==room||leaving)return null;
+    const {id}=await api('PUT',room,{device},{name},{profileOnly:true});
+    if(token!==room)return null;
+    profile={id,device,name};
+    return profile;
+  });
+  profileQueue=save.catch(()=>{});
+  return save;
+}
+
 function enteredName(){
   const input=$('family-name'),name=input.value.trim();
   if(!name||name.length>24||/[\p{Cc}\p{Cf}]/u.test(name)){
@@ -202,6 +262,7 @@ function enteredName(){
     return '';
   }
   input.value=name;
+  savedName=name;
   try{localStorage.setItem(nameStorage,name);}catch{}
   return name;
 }
@@ -247,7 +308,14 @@ async function startSharing(){
   current=session;
   updateControls();
   setStatus('正在取得這台裝置的位置…');
-  try{session.device=await deviceKey();}catch{session.device=readDeviceKey();}
+  try{
+    const registered=profile?.name===name?profile:await registerProfile(session.room,name);
+    if(current!==session||!registered)return;
+    session.device=registered.device;
+  }catch{
+    if(current===session)void stopSharing({release:false,message:'無法同步成員資料，請稍後再開啟分享。'});
+    return;
+  }
   if(current!==session)return;
   const failure=error=>{
     if(current!==session)return;
@@ -281,7 +349,8 @@ async function stopSharing({message='已停止分享位置。',unloading=false,r
   }
   stopping=true;
   updateControls();
-  drawMembers(lastData.filter(member=>member.id!==session.id));
+  const stoppedAt=lastRoster.map(member=>member.id===session.id?{...member,state:'stopped'}:member);
+  drawMembers(lastData.filter(member=>member.id!==session.id),stoppedAt);
   if(!unloading)setStatus('正在從家人地圖移除位置…');
   try{
     if(!unloading)await session.pending;
@@ -297,7 +366,8 @@ async function stopSharing({message='已停止分享位置。',unloading=false,r
 }
 
 try{token=sessionStorage.getItem(keyName)||'';}catch{}
-try{$('family-name').value=localStorage.getItem(nameStorage)||'';}catch{}
+try{savedName=localStorage.getItem(nameStorage)||'';}catch{}
+$('family-name').value=savedName;
 importInvite();
 updateControls();
 $('family-share').addEventListener('click',()=>current?void stopSharing():void startSharing());
@@ -306,19 +376,16 @@ $('family-profile').addEventListener('submit',async event=>{
   if(savingName)return;
   const name=enteredName();
   if(!name)return;
-  const session=current;
-  if(!session){setStatus('已儲存顯示暱稱。');return;}
-  session.name=name;
+  const room=token;
+  if(current)current.name=name;
   savingName=true;
   updateControls();
   try{
-    await session.pending;
-    if(current!==session)return;
-    if(session.id)await api('PATCH',session.room,session,{name});
-    if(current===session)setStatus('已儲存顯示暱稱。');
+    await registerProfile(room,name);
+    if(token===room)setStatus('已將顯示暱稱同步到家庭清單。');
     void poll();
   }catch{
-    if(current===session)setStatus('暱稱已儲存在這台裝置，下次成功更新位置時會同步。');
+    if(token===room)setStatus('暱稱已儲存在這台裝置，家庭清單暫時無法同步。');
   }finally{
     savingName=false;
     updateControls();
@@ -355,15 +422,27 @@ $('family-join').addEventListener('submit',event=>{
   void poll();
 });
 $('family-leave').addEventListener('click',async()=>{
-  await stopSharing();
-  rememberRoom('');
-  connected=false;
-  needsFit=true;
-  $('family-invite-output').value='';
-  $('family-invite-output').hidden=true;
-  drawMembers([]);
+  if(leaving)return;
+  leaving=true;
   updateControls();
-  setStatus('已離開家庭地圖。');
+  try{
+    await stopSharing();
+    await profileQueue;
+    if(profile)await api('DELETE',token,profile,undefined,{profileOnly:true});
+    rememberRoom('');
+    profile=null;
+    connected=false;
+    needsFit=true;
+    $('family-invite-output').value='';
+    $('family-invite-output').hidden=true;
+    drawMembers([],[]);
+    setStatus('已退出家庭清單。');
+  }catch{
+    setStatus('暫時無法退出家庭清單，請稍後重試。');
+  }finally{
+    leaving=false;
+    updateControls();
+  }
 });
 window.addEventListener('hashchange',()=>{importInvite();void poll();});
 window.addEventListener('trip:unlocked',()=>void poll());
