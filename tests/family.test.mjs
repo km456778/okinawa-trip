@@ -15,9 +15,10 @@ before(async()=>{
 });
 after(async()=>{await new Promise(resolve=>server.close(resolve));});
 
-function request(method,{roomToken=room,key,body}={}){
+function request(method,{roomToken=room,key,share,body}={}){
   const headers={Authorization:'Bearer '+roomToken};
   if(key)headers['X-Device-Key']=key;
+  if(share)headers['X-Share-Key']=share;
   if(body)headers['Content-Type']='application/json';
   return fetch(origin+'/api/family',{method,headers,body:body&&JSON.stringify(body)});
 }
@@ -25,33 +26,63 @@ function request(method,{roomToken=room,key,body}={}){
 test('requires a valid invite and validates submitted coordinates',async()=>{
   assert.equal((await fetch(origin+'/api/family')).status,401);
   assert.equal((await request('GET',{roomToken:secret()})).status,401);
-  const invalid=await request('PUT',{key:secret(),body:{name:'A',lat:91,lng:127,accuracy:5}});
+  const invalid=await request('POST',{key:secret(),share:secret(),body:{name:'A',lat:91,lng:127,accuracy:5}});
   assert.equal(invalid.status,400);
   assert.deepEqual((await (await request('GET')).json()).members,[]);
 });
 
 test('shares only latest positions, stops one device, and expires silent devices',async()=>{
   const first=secret(),second=secret(),other=secret();
+  const firstShare=secret(),secondShare=secret();
   const a={name:'成員甲',lat:26.2,lng:127.7,accuracy:6};
   const b={name:'成員乙',lat:26.5,lng:127.9,accuracy:10};
-  const firstId=(await (await request('PUT',{key:first,body:a})).json()).id;
-  const secondId=(await (await request('PUT',{key:second,body:b})).json()).id;
+  const firstId=(await (await request('POST',{key:first,share:firstShare,body:a})).json()).id;
+  const secondId=(await (await request('POST',{key:second,share:secondShare,body:b})).json()).id;
   assert.notEqual(firstId,first);
   assert.notEqual(firstId,secondId);
-  await request('PUT',{key:first,body:{...a,lat:26.3}});
+  await request('PUT',{key:first,share:firstShare,body:{...a,lat:26.3}});
   const read=await request('GET');
   assert.equal(read.headers.get('Cache-Control'),'no-store');
   const list=(await read.json()).members;
   assert.equal(list.length,2);
   assert.equal(list.find(member=>member.id===firstId).lat,26.3);
 
-  assert.equal((await request('DELETE',{key:other})).status,200);
+  assert.equal((await request('DELETE',{key:other,share:firstShare})).status,200);
   assert.equal((await (await request('GET')).json()).members.length,2);
-  assert.equal((await request('DELETE',{key:first})).status,200);
-  assert.equal((await request('PUT',{key:first,body:a})).status,409);
+  assert.equal((await request('DELETE',{key:first,share:firstShare})).status,200);
+  assert.equal((await request('PUT',{key:first,share:firstShare,body:a})).status,409);
   assert.deepEqual((await (await request('GET')).json()).members.map(member=>member.id),[secondId]);
   time+=50000;
   assert.deepEqual((await (await request('GET')).json()).members,[]);
+  assert.equal((await request('PUT',{key:second,share:secondShare,body:b})).status,200);
+  assert.equal((await request('DELETE',{key:second,share:secondShare})).status,200);
+});
+
+test('uses one marker per device and rejects old tabs after starting a new share',async()=>{
+  const key=secret(),oldShare=secret(),newShare=secret(),reopenedShare=secret();
+  const a={name:'成員甲',lat:26.2,lng:127.7,accuracy:6};
+  const open=await request('POST',{key,share:oldShare,body:a});
+  assert.equal(open.status,200);
+  const original=(await open.json()).id;
+  const replace=await request('POST',{key,share:newShare,body:{...a,lat:26.3}});
+  assert.equal((await replace.json()).id,original);
+  assert.equal((await request('PUT',{key,share:oldShare,body:a})).status,409);
+  assert.equal((await request('POST',{key,share:oldShare,body:a})).status,409);
+  assert.equal((await request('DELETE',{key,share:oldShare})).status,200);
+  const members=async()=>(await (await request('GET')).json()).members;
+  assert.equal((await members()).length,1);
+  assert.equal((await members())[0].lat,26.3);
+  const beforeRename=(await members())[0].updatedAt;
+  time+=10000;
+  assert.equal((await request('PATCH',{key,share:oldShare,body:{name:'過期分頁'}})).status,409);
+  assert.equal((await request('PATCH',{key,share:newShare,body:{name:'新暱稱'}})).status,200);
+  assert.equal((await members())[0].name,'新暱稱');
+  assert.equal((await members())[0].updatedAt,beforeRename);
+  assert.equal((await request('DELETE',{key,share:newShare})).status,200);
+  assert.equal((await members()).length,0);
+  const reopened=await request('POST',{key,share:reopenedShare,body:a});
+  assert.equal((await reopened.json()).id,original);
+  assert.equal((await request('DELETE',{key,share:reopenedShare})).status,200);
 });
 
 test('serves the page and Leaflet without exposing the data or source tree',async()=>{

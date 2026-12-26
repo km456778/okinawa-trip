@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 const LIVE_MS = 50_000;
 const RETIRED_MS = 120_000;
+const SESSION_MS = 15 * 60_000;
 const MAX_ACTIVE = 12;
 const MAX_RETIRED = 120;
 const BODY_LIMIT = 1024;
@@ -47,21 +48,27 @@ async function readBody(request) {
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return null;}
 }
 
+function displayName(value) {
+  const name=typeof value==='string'?value.trim():'';
+  return name&&name.length<=24&&!/[\p{Cc}\p{Cf}]/u.test(name)?name:null;
+}
+
 function validPosition(body) {
-  return body&&typeof body.name==='string'&&body.name.trim().length>0&&
-    body.name.trim().length<=24&&!/[\p{Cc}\p{Cf}]/u.test(body.name)&&
-    Number.isFinite(body.lat)&&Math.abs(body.lat)<=90&&
+  return body&&Number.isFinite(body.lat)&&Math.abs(body.lat)<=90&&
     Number.isFinite(body.lng)&&Math.abs(body.lng)<=180&&
     Number.isFinite(body.accuracy)&&body.accuracy>=0&&body.accuracy<=100000;
 }
 
 export function createTripServer({roomToken,now=Date.now}={}) {
   const roomDigest=digest(normalizeRoomToken(roomToken));
-  const positions=new Map();
+  const sessions=new Map();
   const retired=new Map();
   const expire=()=>{
     const time=now();
-    for(const [id,member] of positions)if(time-member.updatedAt>=LIVE_MS)positions.delete(id);
+    for(const [id,session] of sessions){
+      if(time-session.touchedAt>=SESSION_MS)sessions.delete(id);
+      else if(session.position&&time-session.position.updatedAt>=LIVE_MS)session.position=null;
+    }
     for(const [id,until] of retired)if(time>=until)retired.delete(id);
   };
   const cleanup=setInterval(expire,5000);
@@ -71,25 +78,58 @@ export function createTripServer({roomToken,now=Date.now}={}) {
     const auth=request.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     if(!auth||!timingSafeEqual(roomDigest,digest(auth)))return json(response,401,{error:'invalid_invite'});
     expire();
-    if(request.method==='GET')return json(response,200,{serverTime:now(),members:[...positions.values()]});
-    if(request.method!=='PUT'&&request.method!=='DELETE')return json(response,405,{error:'method_not_allowed'});
+    const method=request.method;
+    if(method==='GET'){
+      const members=[];
+      for(const [id,session] of sessions){
+        if(session.position)members.push({id,name:session.name,...session.position});
+      }
+      return json(response,200,{serverTime:now(),members});
+    }
+    if(!['POST','PUT','PATCH','DELETE'].includes(method))return json(response,405,{error:'method_not_allowed'});
 
     const device=request.headers['x-device-key'];
     if(!SECRET.test(typeof device==='string'?device:''))return json(response,400,{error:'invalid_device'});
-    const id=digest(device).toString('base64url');
-    if(request.method==='DELETE'){
-      if(!retired.has(id)&&retired.size>=MAX_RETIRED)return json(response,429,{error:'room_busy'});
-      positions.delete(id);
-      retired.set(id,now()+RETIRED_MS);
+    const share=request.headers['x-share-key'];
+    if(!SECRET.test(typeof share==='string'?share:''))return json(response,400,{error:'share_key_required'});
+    const id=createHmac('sha256',roomDigest).update(device).digest('base64url');
+    const lease=digest(share).toString('base64url');
+    const retirement=id+':'+lease;
+    const body=method==='DELETE'?null:await readBody(request);
+    if((method==='POST'||method==='PUT')&&!validPosition(body))return json(response,400,{error:'invalid_position'});
+    const name=method==='DELETE'?null:displayName(body?.name);
+    if(method!=='DELETE'&&!name)return json(response,400,{error:'invalid_name'});
+    expire();
+    const time=now();
+    let session=sessions.get(id);
+
+    if(method==='DELETE'){
+      const removed=session?.lease===lease;
+      if(removed)sessions.delete(id);
+      if(!retired.has(retirement)&&retired.size>=MAX_RETIRED){
+        return removed?json(response,200,{ok:true}):json(response,429,{error:'room_busy'});
+      }
+      retired.set(retirement,time+RETIRED_MS);
       return json(response,200,{ok:true});
     }
-
-    const body=await readBody(request);
-    if(!validPosition(body))return json(response,400,{error:'invalid_position'});
-    if(retired.has(id))return json(response,409,{error:'device_stopped'});
-    if(!positions.has(id)&&positions.size>=MAX_ACTIVE)return json(response,429,{error:'room_full'});
-    const member={id,name:body.name.trim(),lat:body.lat,lng:body.lng,accuracy:body.accuracy,updatedAt:now()};
-    positions.set(id,member);
+    if(retired.has(retirement))return json(response,409,{error:session?'share_replaced':'share_inactive'});
+    if(method==='POST'){
+      if(!session&&sessions.size>=MAX_ACTIVE)return json(response,429,{error:'room_full'});
+      if(session&&session.lease!==lease){
+        if(retired.size>=MAX_RETIRED)return json(response,429,{error:'room_busy'});
+        retired.set(id+':'+session.lease,time+RETIRED_MS);
+      }
+      if(!session||session.lease!==lease){
+        session={lease,name,touchedAt:time,position:null};
+        sessions.set(id,session);
+      }
+    }else if(session?.lease!==lease){
+      return json(response,409,{error:session?'share_replaced':'share_inactive'});
+    }
+    session.name=name;
+    if(method==='PATCH')return json(response,200,{id});
+    session.touchedAt=time;
+    session.position={lat:body.lat,lng:body.lng,accuracy:body.accuracy,updatedAt:time};
     return json(response,200,{id});
   }
 

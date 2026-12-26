@@ -84,11 +84,15 @@
   </form>
   <div id="family-room" hidden>
     <div class="card family-controls">
-      <label for="family-name">你的暱稱</label>
-      <div class="family-actions">
-        <input id="family-name" maxlength="24" autocomplete="off" placeholder="例如：小七">
-        <button class="family-primary" id="family-share" type="button">開始分享位置</button>
-      </div>
+      <form id="family-profile" autocomplete="off">
+        <label for="family-name">顯示暱稱</label>
+        <div class="family-actions">
+          <input id="family-name" maxlength="24" placeholder="例如：小七" aria-describedby="family-name-hint" required>
+          <button id="family-save-name" type="submit">儲存暱稱</button>
+        </div>
+        <p class="hint" id="family-name-hint">家人會在地圖標記上看到這個暱稱。</p>
+      </form>
+      <button class="family-primary family-share" id="family-share" type="button">開始分享位置</button>
       <p class="hint">分享時，持有邀請連結的人可看到你的位置。請保持網頁在前景，切到背景或鎖屏時可能暫停更新。</p>
     </div>
     <div class="family-map-frame">

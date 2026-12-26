@@ -1,11 +1,13 @@
 const $=id=>document.getElementById(id);
 const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
 const keyName='okinawa-family-room';
+const deviceStorage='okinawa-family-device-v1';
+const nameStorage='okinawa-family-display-name';
 const mapHash='#family-map';
 const pollMs=3000;
 const positionOptions={enableHighAccuracy:false,maximumAge:5000,timeout:10000};
 const colors=['#11574e','#a14b20','#285998','#7c4059','#644586','#906426'];
-let token='',connected=false,polling=false,current=null,stopping=false;
+let token='',connected=false,polling=false,current=null,stopping=false,savingName=false,fallbackDevice='';
 let map,markers,mapSetup,needsFit=true,lastData=[];
 
 function setStatus(message){$('family-status').textContent=message;}
@@ -31,9 +33,12 @@ function importInvite(){
   window.dispatchEvent(new Event('hashchange'));
 }
 
-async function api(method,room,device,body,{keepalive=false}={}){
+async function api(method,room,session,body,{keepalive=false}={}){
   const headers={Authorization:'Bearer '+room,Accept:'application/json'};
-  if(device)headers['X-Device-Key']=device;
+  if(session){
+    headers['X-Device-Key']=session.device;
+    headers['X-Share-Key']=session.share;
+  }
   if(body)headers['Content-Type']='application/json';
   const result=await fetch(new URL('./api/family',document.baseURI),{
     method,headers,body:body?JSON.stringify(body):undefined,
@@ -51,7 +56,8 @@ function updateControls(){
   $('family-room').hidden=!connected;
   $('family-share').textContent=current?'停止分享位置':'開始分享位置';
   $('family-share').disabled=stopping;
-  $('family-name').disabled=!!current||stopping;
+  $('family-name').disabled=savingName;
+  $('family-save-name').disabled=savingName;
   $('family-leave').disabled=stopping;
 }
 
@@ -167,44 +173,82 @@ async function poll(){
   }finally{polling=false;}
 }
 
-function deviceKey(){
+function newKey(){
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
     .replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+}
+
+function readDeviceKey(){
+  try{
+    const stored=localStorage.getItem(deviceStorage);
+    if(tokenPattern.test(stored??''))return stored;
+    fallbackDevice||=newKey();
+    localStorage.setItem(deviceStorage,fallbackDevice);
+  }catch{
+    fallbackDevice||=newKey();
+  }
+  return fallbackDevice;
+}
+
+function deviceKey(){
+  return navigator.locks?navigator.locks.request(deviceStorage,readDeviceKey):readDeviceKey();
+}
+
+function enteredName(){
+  const input=$('family-name'),name=input.value.trim();
+  if(!name||name.length>24||/[\p{Cc}\p{Cf}]/u.test(name)){
+    setStatus('請填寫 1 到 24 個字的暱稱。');
+    input.focus();
+    return '';
+  }
+  input.value=name;
+  try{localStorage.setItem(nameStorage,name);}catch{}
+  return name;
 }
 
 function publish(session,position){
   if(current!==session||document.hidden||session.pending||Date.now()-session.sentAt<3500)return;
   const {latitude:lat,longitude:lng,accuracy}=position.coords;
   session.sentAt=Date.now();
-  session.pending=api('PUT',session.room,session.device,{name:session.name,lat,lng,accuracy})
+  session.firstSentAt||=session.sentAt;
+  if(!session.id&&session.sentAt-session.firstSentAt>45_000){
+    void stopSharing({message:'無法開始分享位置，請重試。'});
+    return;
+  }
+  session.pending=api(session.id?'PUT':'POST',session.room,session,{name:session.name,lat,lng,accuracy})
     .then(({id})=>{
       if(current!==session)return;
       session.id=id;
       setStatus('位置分享中。');
       void poll();
     })
-    .catch(()=>{
-      if(current===session)setStatus('位置暫時傳不出去，會在連線恢復時重試。');
+    .catch(error=>{
+      if(current!==session)return;
+      if(error.message==='share_replaced'){
+        void stopSharing({release:false,message:'這台裝置已改由另一個分頁分享位置。'});
+      }else if(error.message==='share_inactive'){
+        void stopSharing({release:false,message:'位置分享已中斷，請重新開啟分享。'});
+      }else{
+        setStatus('位置暫時傳不出去，會在連線恢復時重試。');
+      }
     })
     .finally(()=>{session.pending=null;});
 }
 
-function startSharing(){
+async function startSharing(){
   if(!connected||current||stopping)return;
-  const input=$('family-name'),name=input.value.trim();
-  if(!name||name.length>24||/[\p{Cc}\p{Cf}]/u.test(name)){
-    setStatus('請填寫 1 到 24 個字的暱稱。');
-    input.focus();
-    return;
-  }
+  const name=enteredName();
+  if(!name)return;
   if(!window.isSecureContext||!navigator.geolocation){
     setStatus('這個網址無法使用 GPS，請透過 HTTPS 開啟家庭地圖。');
     return;
   }
-  const session={name,room:token,device:deviceKey(),sentAt:0,pending:null};
+  const session={name,room:token,share:newKey(),sentAt:0,firstSentAt:0,pending:null};
   current=session;
   updateControls();
   setStatus('正在取得這台裝置的位置…');
+  try{session.device=await deviceKey();}catch{session.device=readDeviceKey();}
+  if(current!==session)return;
   const failure=error=>{
     if(current!==session)return;
     if(error.code===1){
@@ -223,32 +267,63 @@ function startSharing(){
   session.heartbeat=setInterval(session.refresh,12000);
 }
 
-async function stopSharing({message='已停止分享位置。',unloading=false}={}){
+async function stopSharing({message='已停止分享位置。',unloading=false,release=true}={}){
   const session=current;
   if(!session)return;
   current=null;
-  navigator.geolocation.clearWatch(session.watch);
+  if(session.watch!==undefined)navigator.geolocation.clearWatch(session.watch);
   clearInterval(session.heartbeat);
+  if(!release||!session.firstSentAt){
+    updateControls();
+    if(!unloading)setStatus(message);
+    void poll();
+    return;
+  }
   stopping=true;
   updateControls();
   drawMembers(lastData.filter(member=>member.id!==session.id));
   if(!unloading)setStatus('正在從家人地圖移除位置…');
   try{
     if(!unloading)await session.pending;
-    await api('DELETE',session.room,session.device,undefined,{keepalive:unloading});
+    await api('DELETE',session.room,session,undefined,{keepalive:unloading});
     if(!unloading)setStatus(message);
   }catch{
     if(!unloading)setStatus('這台裝置已停止傳送。連不上服務，舊位置會在 50 秒內消失。');
   }finally{
     stopping=false;
     if(!unloading)updateControls();
+    if(!unloading)void poll();
   }
 }
 
 try{token=sessionStorage.getItem(keyName)||'';}catch{}
+try{$('family-name').value=localStorage.getItem(nameStorage)||'';}catch{}
 importInvite();
 updateControls();
-$('family-share').addEventListener('click',()=>current?void stopSharing():startSharing());
+$('family-share').addEventListener('click',()=>current?void stopSharing():void startSharing());
+$('family-profile').addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(savingName)return;
+  const name=enteredName();
+  if(!name)return;
+  const session=current;
+  if(!session){setStatus('已儲存顯示暱稱。');return;}
+  session.name=name;
+  savingName=true;
+  updateControls();
+  try{
+    await session.pending;
+    if(current!==session)return;
+    if(session.id)await api('PATCH',session.room,session,{name});
+    if(current===session)setStatus('已儲存顯示暱稱。');
+    void poll();
+  }catch{
+    if(current===session)setStatus('暱稱已儲存在這台裝置，下次成功更新位置時會同步。');
+  }finally{
+    savingName=false;
+    updateControls();
+  }
+});
 $('family-fit').addEventListener('click',fitMembers);
 $('family-copy').addEventListener('click',async()=>{
   const invite=new URL('./',document.baseURI);

@@ -121,6 +121,7 @@ footer div { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
 .family-view button { padding: 0 12px; color: var(--sea); background: var(--mist); font-weight: 800; font-size: .84rem; }
 .family-view .family-primary { background: var(--sea); color: #fff; }
 .family-view .family-primary:disabled { opacity: .65; }
+.family-share { width: 100%; margin-top: 12px; }
 .family-map-frame { position: relative; border: 1px solid var(--line); border-radius: 17px; overflow: hidden; background: #dceced; }
 #family-map-canvas { height: clamp(250px, 52svh, 470px); isolation: isolate; }
 #family-fit { position: absolute; top: 8px; right: 8px; z-index: 1; background: var(--card); box-shadow: var(--shadow); }
