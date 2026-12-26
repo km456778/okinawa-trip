@@ -118,6 +118,7 @@ test('uses one marker per device and rejects old tabs after starting a new share
 test('serves the page and Leaflet without exposing the data or source tree',async()=>{
   assert.equal((await (await fetch(origin+'/healthz')).json()).ok,true);
   assert.equal((await fetch(origin+'/')).status,200);
+  assert.equal((await fetch(origin+'/assets/itinerary.js')).status,200);
   assert.equal((await fetch(origin+'/vendor/leaflet.js')).status,200);
   assert.equal((await fetch(origin+'/src/data.json')).status,404);
   assert.equal((await fetch(origin+'/.git/config')).status,404);

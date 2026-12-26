@@ -28,44 +28,82 @@
 <header class="coast">
   <div class="wrap">
     <div class="masthead"><span class="overline">OKINAWA</span><time id="clock"></time></div>
-    <h1>沖繩下一站</h1>
+    <h1 id="view-title">沖繩下一站</h1>
     <p id="tonight"></p>
   </div>
 </header>
 
 <main class="wrap" id="trip-view">
-  <div class="trip-controls">
-    <div class="date-row"><label for="days">行程日期</label><select id="days"></select></div>
-    <div class="date-row" id="preview" hidden><label for="preview-time">預覽時間</label><input id="preview-time" type="time" value="10:00"></div>
-    <div class="locate">
-      <button id="gps" type="button"><span class="glyph" aria-hidden="true">⌖</span>使用目前位置</button>
-      <label for="here" class="sr">手動選位置</label><select id="here"></select>
+  <section id="next-stop" data-trip-panel aria-labelledby="recTitle">
+    <div class="trip-controls card">
+      <div class="date-row"><label for="days">行程日期</label><select id="days"></select></div>
+      <div class="date-row" id="preview" hidden><label for="preview-time">預覽時間</label><input id="preview-time" type="time" value="10:00"></div>
+      <div class="locate">
+        <button id="gps" type="button"><span class="glyph" aria-hidden="true">⌖</span>使用目前位置</button>
+        <label for="here" class="sr">手動選位置</label><select id="here"></select>
+      </div>
+      <p id="status" role="status"></p>
     </div>
-    <p id="status" role="status"></p>
-  </div>
-
-  <section id="next-stop" aria-labelledby="recTitle">
-    <h2 id="recTitle" tabindex="-1">推薦下一站</h2>
-    <p class="hint" id="recHint"></p>
+    <div class="plan-shortcut" id="today-planner">
+      <div><strong id="today-plan-title">規劃這趟旅行</strong><p id="today-plan-detail"></p></div>
+      <button type="button" id="today-plan-open">開啟行程 <span aria-hidden="true">↗</span></button>
+    </div>
+    <div class="page-heading">
+      <div><h2 id="recTitle" tabindex="-1">推薦下一站</h2><p class="hint" id="recHint"></p></div>
+    </div>
     <div class="feedback" id="arrival" hidden><p role="status" id="arrival-msg"></p><button id="undo" type="button">復原</button></div>
     <div id="rec"></div>
-    <details class="choice" id="more" hidden>
-      <summary id="more-label">其他推薦</summary>
-      <div id="alternatives"></div>
-    </details>
+    <details class="choice card" id="more" hidden><summary id="more-label">其他推薦</summary><div id="alternatives"></div></details>
   </section>
 
-  <section id="stay" aria-labelledby="stay-title">
-    <div class="section-head"><h2 id="stay-title">今晚住宿</h2></div>
+  <section id="stay" data-trip-panel aria-label="住宿" hidden>
+    <div class="card stay-controls"><label for="stay-day">查看哪一天</label><select id="stay-day"></select></div>
     <div id="home"></div>
+    <div id="stay-plan"></div>
   </section>
 
-  <section id="spots" aria-labelledby="spots-title">
-    <div class="section-head"><h2 id="spots-title">全部景點</h2><span id="spot-count"></span></div>
-    <div class="filters" id="filters" role="group" aria-label="依地區篩選"></div>
-    <label class="visited"><input id="hide-visited" type="checkbox">只看還沒去的景點</label>
+  <section id="spots" data-trip-panel aria-label="景點" hidden>
+    <div class="card spot-controls">
+      <div class="spot-search"><label for="spot-search">找景點</label><input id="spot-search" type="search" placeholder="輸入景點、地區或特色"></div>
+      <div class="filters" id="filters" role="group" aria-label="依地區篩選"></div>
+      <div class="browse-status"><label class="visited"><input id="hide-visited" type="checkbox">只看還沒去的景點</label><span id="spot-count" aria-live="polite"></span></div>
+    </div>
     <div id="all"></div>
   </section>
+
+  <section id="planner" data-trip-panel aria-label="行程規劃" hidden>
+    <div class="card plan-day-card">
+      <div id="plan-days" class="plan-days" role="group" aria-label="選擇規劃日期"></div>
+      <div class="plan-summary">
+        <div><h2 id="plan-day-title"></h2><p id="plan-day-summary"></p></div>
+        <button type="button" class="plan-primary" id="plan-new">＋ 新增一站</button>
+      </div>
+    </div>
+    <p class="plan-local" id="plan-local">行程儲存在這台裝置，時間採日本時間。</p>
+    <ol id="plan-stops" class="plan-stops" aria-label="已安排的景點"></ol>
+    <div id="plan-empty" class="plan-empty card" hidden>
+      <h2>這一天還沒排景點</h2>
+      <p>可以從景點清單挑選，或加上自己想去的餐廳與停靠點。</p>
+      <a href="#spots">瀏覽景點</a>
+    </div>
+  </section>
+
+  <dialog id="plan-editor" aria-labelledby="plan-editor-title">
+    <form id="plan-form" autocomplete="off">
+      <div class="plan-editor-heading"><h2 id="plan-editor-title">新增一站</h2><button type="button" data-plan-close aria-label="關閉行程編輯">×</button></div>
+      <div class="plan-field"><label for="plan-date">日期</label><select id="plan-date" required></select></div>
+      <div class="plan-field"><label for="plan-place">地點</label><select id="plan-place" required></select></div>
+      <div class="plan-field" id="plan-custom-field" hidden><label for="plan-custom">地點名稱或地址</label><input id="plan-custom" maxlength="80"></div>
+      <div class="plan-form-grid">
+        <div class="plan-field"><label for="plan-time">預計抵達</label><input id="plan-time" type="time"></div>
+        <div class="plan-field"><label for="plan-duration">停留（分鐘）</label><input id="plan-duration" type="number" min="5" max="1440" step="1" required></div>
+      </div>
+      <div class="plan-field"><label for="plan-note">備註</label><textarea id="plan-note" maxlength="180" rows="2" placeholder="選填，例如預約或集合地點"></textarea></div>
+      <p class="plan-error" id="plan-error" role="status"></p>
+      <button class="plan-primary" id="plan-save" type="submit">加入行程</button>
+    </form>
+  </dialog>
+  <div class="plan-toast" id="plan-toast" hidden><p id="plan-message" role="status"></p><a href="#planner" id="plan-toast-link">查看行程</a><button type="button" id="plan-toast-close" aria-label="關閉通知">×</button></div>
 
   <footer>
     <p>車程與座標為估算。導航請以地圖 App 為準，營業時間請在出發前確認。</p>
@@ -74,15 +112,21 @@
 </main>
 
 <main class="wrap family-view" id="family-map" hidden>
-  <div class="section-head"><h2>家人地圖</h2><span id="family-count" aria-live="polite"></span></div>
+  <p class="family-status" id="family-status" role="status"></p>
   <form class="card family-controls" id="family-join">
     <label for="family-invite">家庭地圖邀請連結</label>
     <div class="family-actions">
       <input id="family-invite" type="url" inputmode="url" autocomplete="off" placeholder="貼上家人傳來的連結" required>
       <button class="family-primary" type="submit">加入</button>
     </div>
+    <p class="hint">打開家人傳給你的邀請連結，也可以直接加入。</p>
   </form>
   <div id="family-room" hidden>
+    <div class="family-toolbar card">
+      <span id="family-count" aria-live="polite"></span>
+      <button id="family-copy" type="button">複製邀請連結</button>
+      <input id="family-invite-output" aria-label="家庭地圖邀請連結" readonly hidden>
+    </div>
     <div class="card family-controls">
       <form id="family-profile" autocomplete="off">
         <label for="family-name">顯示暱稱</label>
@@ -105,33 +149,39 @@
       <button id="family-fit" type="button">查看所有人</button>
     </div>
     <div class="family-actions family-tools">
-      <button id="family-copy" type="button">複製邀請連結</button>
       <button id="family-leave" type="button">退出家庭清單</button>
     </div>
-    <input id="family-invite-output" aria-label="家庭地圖邀請連結" readonly hidden>
   </div>
-  <p class="family-status" id="family-status" role="status"></p>
 </main>
 
 <nav class="dock" aria-label="行程捷徑">
   <div class="wrap">
     <a href="#next-stop" aria-current="location"><span class="glyph" aria-hidden="true">➜</span>下一站</a>
-    <a href="#stay"><span class="glyph" aria-hidden="true">⌂</span>住宿</a>
+    <a href="#planner"><span class="glyph" aria-hidden="true">▤</span>行程</a>
     <a href="#spots"><span class="glyph" aria-hidden="true">☷</span>景點</a>
+    <a href="#stay"><span class="glyph" aria-hidden="true">⌂</span>住宿</a>
     <a href="#family-map"><span class="glyph" aria-hidden="true">⌖</span>地圖</a>
   </div>
 </nav>
 
+<script src="assets/itinerary.js"></script>
 <script>
 {
 let PLACES,S,DAYS;
 const AREAS=['全部','北部','中部','那霸','南部'];
+const VIEWS={
+  'next-stop':['沖繩下一站',''],
+  planner:['規劃行程','按日期排好停靠點，出發當天直接照著走。'],
+  spots:['探索景點','按地區或特色搜尋，看到喜歡的就加入行程。'],
+  stay:['住宿與返程','按日期查看住宿、導航與最後一天的還車資訊。'],
+  'family-map':['家人地圖','查看家人的位置分享狀態和最後更新時間。'],
+};
 
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const H=window.claude?.hot;
-let st=Object.assign({day:'auto',here:null,area:'全部',visited:[],hideVisited:false,previewTime:''},ls.get('oki-state',{}),H?.data||{});
+let st=Object.assign({day:'auto',stayDay:null,here:null,area:'全部',visited:[],hideVisited:false,previewTime:''},ls.get('oki-state',{}),H?.data||{});
 const save=()=>{ls.set('oki-state',st)};
-let lastArrival=null, gpsPending=false, locationRevision=0;
+let lastArrival=null, gpsPending=false, locationRevision=0, planner, spotSearch='';
 H?.snapshot?.(()=>st);
 
 const $=i=>document.getElementById(i);
@@ -176,10 +226,12 @@ function evalSpot(s,here,now,hotel){
 
 function card(r,top){
   const s=r.s,v=st.visited.includes(s.id);
+  const scheduled=planner.datesFor(s.id);
   let tags=s.tg.map(t=>'<span class="tag">'+esc(t)+'</span>').join('');
   if(r.state==='closed')tags='<span class="tag warn">到達時已過入場時間</span>'+tags;
   if(r.state==='early')tags='<span class="tag warn">'+hm(s.t[0])+' 才開</span>'+tags;
   if(v)tags='<span class="tag">已去過</span>'+tags;
+  if(scheduled.length)tags+='<span class="tag tag-planned">已排 '+esc(scheduled.join('、'))+'</span>';
   const open=s.t[0]<=420&&s.t[1]>=1110?'白天都可去':hm(s.t[0])+'–'+hm(s.t[1])+' 入場';
   return '<article class="card'+(top?' top':'')+'">'+(top?'<p class="card-kicker">首選</p>':'')+'<div class="row"><h3>'+esc(s.n)+'</h3>'+(r.m!=null?'<span class="dist">車程約 '+fmtMin(r.m)+'</span>':'')+'</div>'+
   '<div class="sub">'+esc(s.a)+(r.d!=null?' · 直線 '+r.d.toFixed(1)+' km':'')+' · 建議停留 '+fmtMin(s.st)+' · '+open+'</div>'+
@@ -189,12 +241,14 @@ function card(r,top){
   '<div class="acts"><a class="g" href="'+esc(gUrl(s))+'" target="_blank" rel="noopener">Google 導航</a>'+
   '<a class="a" href="'+esc(aUrl(s))+'" target="_blank" rel="noopener">Apple 導航</a>'+
   '<button class="done" type="button" data-arrive="'+esc(s.id)+'">'+(v?'我在這裡':'我到了')+'</button></div>'+
-  '<a class="spot-place" href="'+esc(gPlaceUrl(s))+'" target="_blank" rel="noopener" aria-label="'+esc('在 Google 地圖查看'+s.n+'的位置')+'">查看 Google 地圖位置 <span aria-hidden="true">↗</span></a></article>';
+  '<div class="spot-actions"><a class="spot-place" href="'+esc(gPlaceUrl(s))+'" target="_blank" rel="noopener" aria-label="'+esc('在 Google 地圖查看'+s.n+'的位置')+'">查看 Google 地圖位置 <span aria-hidden="true">↗</span></a>'+
+  '<button class="spot-plan" type="button" data-plan-ref="'+esc(s.id)+'">＋ 加入行程</button></div></article>';
 }
 
 function setupControls(){
   const days=DAYS.map((day,i)=>'<option value="'+i+'">'+esc(day.d+'（'+day.w+'）')+'</option>');
   $('days').innerHTML='<option value="auto">自動選擇今天</option>'+days.join('');
+  $('stay-day').innerHTML=days.join('');
   const places=Object.entries(PLACES).concat(S.map(place=>[place.id,place]));
   $('here').innerHTML='<option value="">手動選位置</option>'+places.map(([id,place])=>
     '<option value="'+esc(id)+'">'+esc(place.n)+'</option>').join('');
@@ -228,8 +282,13 @@ function render(){
   if(!gpsPending){
     $('status').textContent=here?(st.here.gps?'目前位置 · GPS 已定位':'目前位置 · '+here.n):'使用定位或手動選位置，就能估算車程。';
   }
-  $('tonight').textContent=di===4?'最後一天 · 11:00 前還車':hotel?'今晚住 · '+hotel.n.replace(/（.*/,''):'選擇日期即可預覽行程';
   $('recTitle').textContent=di===4?'今天還車':'推薦下一站';
+  renderHeader();
+  const planDate=day?.d??planner.day;
+  const planStops=planner.entries(planDate);
+  $('today-plan-title').textContent=day?day.d+' 的預排路線':'規劃這趟旅行';
+  $('today-plan-detail').textContent=planStops.length?planner.summary(planDate):'安排每天要去的景點、餐廳與停靠時間。';
+  $('today-plan-open').dataset.planOpen=planDate;
 
   if(di===4){
     $('recHint').textContent='11:00 前抵達租車店，途中記得加滿油。';
@@ -250,12 +309,28 @@ function render(){
     $('alternatives').innerHTML=ranked.slice(1).map(result=>card(result,false)).join('');
   }
 
-  $('home').innerHTML=hotel&&di!==4
-    ?placeCard(hotel,here,{arrival:day.h})
-    :'<p class="empty">'+(di===4?'今天還車後前往機場。':'選擇行程日期，就能查看當晚住宿。')+'</p>';
+  renderStay(here);
+  renderSpots(here,now);
+}
+
+function renderStay(here){
+  const selected=Number.isInteger(st.stayDay)&&DAYS[st.stayDay]?st.stayDay:Math.max(0,dayIdx());
+  const day=DAYS[selected],hotel=day.h?PLACES[day.h]:null;
+  const returning=selected===DAYS.length-1;
+  $('stay-day').value=String(selected);
+  $('home').innerHTML=returning
+    ?placeCard(PLACES.car,here,{kicker:'還車 · 11:00 前',note:'建議 10:30 到店。還車後搭接駁車到機場。'})
+    :hotel?placeCard(hotel,here,{kicker:esc(day.d)+' 當晚住宿',arrival:day.h}):'<p class="empty">這天沒有安排住宿。</p>';
+  $('stay-plan').innerHTML='<div class="plan-shortcut"><div><strong>'+esc(day.d)+' 的行程</strong><p>'+esc(planner.summary(day.d))+'</p></div>'+
+    '<button type="button" data-plan-open="'+esc(day.d)+'">開啟行程 <span aria-hidden="true">↗</span></button></div>';
+}
+
+function renderSpots(here,now){
   $('filters').querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.area===st.area)));
   $('hide-visited').checked=st.hideVisited;
+  const words=spotSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const all=S.filter(s=>(st.area==='全部'||s.a===st.area)&&(!st.hideVisited||!st.visited.includes(s.id)))
+    .filter(s=>words.every(word=>[s.n,s.a,s.q,s.intro,s.no,...s.tg].join(' ').toLowerCase().includes(word)))
     .map(s=>evalSpot(s,here,now,null))
     .sort((a,b)=>(a.m??0)-(b.m??0));
   $('spot-count').textContent=all.length+' 個景點';
@@ -276,15 +351,35 @@ function updateLocation(here){
   render();
 }
 
-function syncDock(){
-  const current=location.hash||'#next-stop';
-  document.body.classList.toggle('family-open',current==='#family-map');
-  $('trip-view').hidden=current==='#family-map';
-  $('family-map').hidden=current!=='#family-map';
+function currentView(){
+  const candidate=location.hash.slice(1);
+  return Object.hasOwn(VIEWS,candidate)?candidate:'next-stop';
+}
+
+function renderHeader(){
+  const view=currentView(),[title,subtitle]=VIEWS[view];
+  const date=dayIdx(),hotel=DAYS[date]?.h&&PLACES[DAYS[date].h];
+  $('view-title').textContent=title;
+  $('tonight').textContent=subtitle||(date===4?'最後一天 · 11:00 前還車':hotel?'今晚住 · '+hotel.n.replace(/（.*/,''):'選日期、排路線，或找今天的下一站。');
+}
+
+function syncDock(resetScroll=false){
+  if(!planner)return;
+  const current=currentView();
+  document.body.dataset.view=current;
+  $('trip-view').hidden=current==='family-map';
+  $('family-map').hidden=current!=='family-map';
+  document.querySelectorAll('[data-trip-panel]').forEach(panel=>panel.hidden=panel.id!==current);
   document.querySelectorAll('.dock a').forEach(link=>{
-    if(link.hash===current)link.setAttribute('aria-current','location');
+    if(link.hash==='#'+current)link.setAttribute('aria-current','location');
     else link.removeAttribute('aria-current');
   });
+  renderHeader();
+  if(resetScroll)window.scrollTo({top:0,behavior:'instant'});
+}
+
+function showPlanner(){
+  if(location.hash!=='#planner')location.hash='#planner';
 }
 
 function showNext(){
@@ -314,7 +409,7 @@ document.addEventListener('click',e=>{
       $('home').querySelector('[data-arrive]').focus();
     }else{
       $('rec').before($('arrival'));
-      showNext();
+    showNext();
     }
     $('arrival').hidden=false;
     $('arrival-msg').textContent='位置已更新 · '+place.n;
@@ -329,14 +424,22 @@ document.addEventListener('click',e=>{
     clearArrival();
     save();
     render();
+  }else if(b.dataset.planRef){
+    const day=dayIdx();
+    planner.showEditor({ref:b.dataset.planRef,day:DAYS[day]?.d??planner.day});
+  }else if(b.dataset.planOpen){
+    planner.selectDay(b.dataset.planOpen);
+    showPlanner();
   }
 });
 
 $('days').addEventListener('change',e=>{st.day=e.target.value;st.previewTime='';clearArrival();save();render();});
 $('preview-time').addEventListener('change',e=>{if(e.target.value){st.previewTime=e.target.value;save();render();}});
 $('hide-visited').addEventListener('change',e=>{st.hideVisited=e.target.checked;save();render();});
+$('stay-day').addEventListener('change',e=>{st.stayDay=Number(e.target.value);save();renderStay(hereObj());});
+$('spot-search').addEventListener('input',e=>{spotSearch=e.target.value;render();});
 $('here').addEventListener('change',e=>updateLocation(e.target.value?{id:e.target.value}:null));
-window.addEventListener('hashchange',syncDock);
+window.addEventListener('hashchange',()=>syncDock(true));
 
 $('gps').addEventListener('click',()=>{
   const revision=++locationRevision;
@@ -380,6 +483,8 @@ const start=()=>{
   if(started)return;
   started=true;
   setupControls();
+  planner=createTripPlanner({days:DAYS,places:PLACES,spots:S,escapeText:esc,formatMinutes:fmtMin,
+    roadMinutes:(a,b)=>drive(km(a,b)),directions:gUrl,placeLink:gPlaceUrl,onChange:render,showPlanner});
   render();
   syncDock();
   document.body.classList.remove('locked');

@@ -17,6 +17,7 @@ const FILES = new Map([
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/assets/trip.css', ['assets/trip.css', 'text/css; charset=utf-8']],
   ['/assets/okinawa-coast.jpg', ['assets/okinawa-coast.jpg', 'image/jpeg']],
+  ['/assets/itinerary.js', ['assets/itinerary.js', 'text/javascript; charset=utf-8']],
   ['/assets/family-map.js', ['assets/family-map.js', 'text/javascript; charset=utf-8']],
   ['/vendor/leaflet.js', ['node_modules/leaflet/dist/leaflet.js', 'text/javascript; charset=utf-8']],
   ['/vendor/leaflet.css', ['node_modules/leaflet/dist/leaflet.css', 'text/css; charset=utf-8']],
