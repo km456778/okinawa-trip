@@ -9,28 +9,107 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
   const normalizeTime=time=>typeof time==='string'&&timePattern.test(time)?time:'';
   const toMinutes=time=>{const [hours,minutes]=time.split(':').map(Number);return hours*60+minutes;};
   let state={day:days[0].d,entries:{}},storageAvailable=true,editing=null,toastTimer;
+  let room=tripRoom.token,shared=null;
+  let polling=false,writing=false,connectionError='',editorRevision=0,editorRoom='';
 
-  try{
-    const saved=JSON.parse(localStorage.getItem(storageKey)||'null');
-    if(dayKeys.has(saved?.day))state.day=saved.day;
+  function storedEntries(input){
+    const output={};
     for(const key of dayKeys){
-      if(!Array.isArray(saved?.entries?.[key]))continue;
-      state.entries[key]=saved.entries[key].filter(item=>item&&typeof item.id==='string'&&
+      if(!Array.isArray(input?.[key]))continue;
+      output[key]=input[key].filter(item=>item&&typeof item.id==='string'&&
         (catalog.has(item.ref)||typeof item.custom==='string'&&item.custom.trim())&&
         Number.isInteger(item.duration)&&item.duration>=5&&item.duration<=1440).slice(0,40)
         .map(item=>({...item,time:normalizeTime(item.time),custom:String(item.custom||'').slice(0,80),note:String(item.note||'').slice(0,180)}));
     }
+    return output;
+  }
+  try{
+    const saved=JSON.parse(localStorage.getItem(storageKey)||'null');
+    if(dayKeys.has(saved?.day))state.day=saved.day;
+    state.entries=storedEntries(saved?.entries);
   }catch{storageAvailable=false;}
 
-  const entries=key=>state.entries[key]??[];
+  const visibleEntries=()=>room?shared?.entries??{}:state.entries;
+  const entries=key=>visibleEntries()[key]??[];
+  const canEdit=()=>!writing&&(!room||!!shared&&!connectionError);
   const actualPlace=entry=>catalog.get(entry.ref);
   const displayPlace=entry=>actualPlace(entry)??{n:entry.custom,q:entry.custom+' 沖縄'};
   const dayOption=(day,i)=>'<option value="'+escapeText(day.d)+'">'+escapeText(dateLabel(day,i))+'</option>';
 
   function persist(){
+    if(room)return;
     try{localStorage.setItem(storageKey,JSON.stringify(state));storageAvailable=true;}
     catch{storageAvailable=false;}
-    $('plan-local').textContent=storageAvailable?'行程儲存在這台裝置，時間採日本時間。':'這個瀏覽器暫時無法儲存行程，關閉分頁前請保留需要的內容。';
+  }
+
+  async function requestPlan(token,method='GET',body){
+    const headers={Authorization:'Bearer '+token,Accept:'application/json'};
+    if(body)headers['Content-Type']='application/json';
+    const response=await fetch(new URL('./api/family/itinerary',document.baseURI),{
+      method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(8000),
+    });
+    if(!response.ok)throw new Error(response.status===409?'conflict':response.status===401?'invite':'network');
+    return response.json();
+  }
+
+  async function refreshFamily(){
+    if(!room||polling||writing)return;
+    polling=true;
+    const token=room;
+    const observed=shared?.revision;
+    try{
+      const next=await requestPlan(token);
+      if(token!==room||writing||shared?.revision!==observed)return;
+      const changed=!shared||next.revision!==shared.revision||next.exists!==shared.exists||
+        JSON.stringify(next.entries)!==JSON.stringify(shared.entries)||connectionError;
+      shared=next;
+      connectionError='';
+      if(changed)applyChange();
+    }catch(error){
+      if(token!==room)return;
+      connectionError=error.message==='invite'?'家庭邀請已失效。請從地圖頁重新加入。':'暫時無法連線，家庭行程會在連線恢復後更新。';
+      render();
+    }finally{
+      polling=false;
+      if(token!==room&&room)void refreshFamily();
+    }
+  }
+
+  async function writeFamily(next,revision){
+    if(writing)return false;
+    const token=room;
+    writing=true;
+    render();
+    try{
+      const response=await requestPlan(token,'PUT',{revision,entries:next});
+      if(token!==room)return false;
+      shared=response;
+      connectionError='';
+      return true;
+    }catch(error){
+      if(token!==room)return false;
+      if(error.message==='conflict'){
+        try{shared=await requestPlan(token);}catch{}
+        const message='家庭行程剛被更新。請確認最新內容，再重新操作。';
+        $('plan-error').textContent=message;
+        notify(message);
+      }else{
+        $('plan-error').textContent='暫時無法更新家庭行程，請稍後重試。';
+        notify('家庭行程暫時無法同步，請稍後重試。');
+      }
+      return false;
+    }finally{
+      writing=false;
+      applyChange();
+    }
+  }
+
+  async function saveEntries(next,revision=shared?.revision){
+    if(room)return writeFamily(next,revision);
+    state.entries=next;
+    persist();
+    applyChange();
+    return true;
   }
 
   function selectDay(key){
@@ -85,8 +164,22 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
     const day=days[dayIndex],stops=entries(state.day);
     $('plan-day-title').textContent=dateLabel(day,dayIndex);
     $('plan-day-summary').textContent=summary(state.day);
+    $('plan-join-link').hidden=!!room;
+    const draftCount=Object.values(state.entries).reduce((sum,stops)=>sum+stops.length,0);
+    $('plan-import').hidden=!(room&&shared&&!shared.exists&&!connectionError&&draftCount);
+    $('plan-import').disabled=writing;
+    $('plan-import').textContent='帶入此裝置的 '+draftCount+' 站';
+    $('plan-share-status').textContent=room
+      ?connectionError||(shared?'家庭共編 · 變更直接更新到雲端。':'正在讀取家庭行程…')
+      :'加入家庭房間後，就能和家人共編同一份行程。';
+    $('plan-local').textContent=room?'時間採日本時間。':storageAvailable?'行程儲存在這台裝置，時間採日本時間。':'這個瀏覽器暫時無法儲存行程。';
+    const editable=canEdit();
+    $('plan-new').disabled=!editable;
+    $('plan-save').disabled=writing;
     $('plan-days').querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.planDay===day.d)));
-    $('plan-empty').hidden=!!stops.length;
+    $('plan-empty').hidden=!!stops.length||!!room&&!shared;
+    $('plan-empty').querySelector('a').hidden=!editable;
+    $('plan-empty').querySelector('p').textContent=room&&!editable?'連線恢復後就能繼續共編。':'可以從景點清單挑選，或加上自己想去的餐廳與停靠點。';
     $('plan-stops').innerHTML=stops.map((entry,i)=>{
       const place=displayPlace(entry),previous=stops[i-1];
       const driveTime=previous?segment(previous,entry):null;
@@ -101,12 +194,12 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
         (conflict?'<p class="plan-warning">'+conflict+'</p>':'')+
         '<div class="plan-stop-links"><a class="plan-link" href="'+escapeText(directions(place))+'" target="_blank" rel="noopener">Google 導航</a>'+
         '<a class="plan-link" href="'+escapeText(placeLink(place))+'" target="_blank" rel="noopener">查看位置</a></div>'+
-        '<div class="plan-edit-actions">'+
+        (editable?'<div class="plan-edit-actions">'+
         '<button type="button" data-plan-edit="'+id+'" aria-label="編輯 '+name+'">編輯</button>'+
         '<button type="button" data-plan-move="-1" data-plan-id="'+id+'" aria-label="往上移動 '+name+'"'+(!i?' disabled':'')+'>上移</button>'+
         '<button type="button" data-plan-move="1" data-plan-id="'+id+'" aria-label="往下移動 '+name+'"'+(i===stops.length-1?' disabled':'')+'>下移</button>'+
         '<button type="button" data-plan-remove="'+id+'" aria-label="移除 '+name+'">移除</button>'+
-        '</div></article></li>';
+        '</div>':'')+'</article></li>';
     }).join('');
   }
 
@@ -119,10 +212,16 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
   }
 
   function showEditor({ref='',id='',day=state.day}={}){
+    if(!canEdit()){
+      showPlanner();
+      return;
+    }
     const entry=entries(state.day).find(item=>item.id===id);
     editing=entry?{id,day:state.day}:null;
+    editorRevision=shared?.revision;
+    editorRoom=room;
     $('plan-editor-title').textContent=entry?'編輯停靠點':'新增一站';
-    $('plan-save').textContent=entry?'儲存變更':'加入行程';
+    $('plan-save').textContent=entry?(room?'更新行程':'儲存變更'):(room?'加入家庭行程':'加入行程');
     $('plan-date').value=dayKeys.has(day)?day:state.day;
     $('plan-place').value=entry?(entry.ref||'custom'):ref;
     $('plan-time').value=entry?.time??'';
@@ -135,7 +234,6 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
   }
 
   function applyChange(){
-    persist();
     render();
     onChange();
   }
@@ -149,6 +247,10 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
     if(day)selectDay(day);
   });
   $('plan-new').addEventListener('click',()=>showEditor());
+  $('plan-import').addEventListener('click',async()=>{
+    if(!room||!shared||shared.exists||connectionError)return;
+    if(await writeFamily(state.entries,0))notify('舊行程已同步到家庭房間。');
+  });
   $('plan-editor').querySelector('[data-plan-close]').addEventListener('click',()=>$('plan-editor').close());
   $('plan-place').addEventListener('change',()=>updatePlace(true));
   $('plan-toast-close').addEventListener('click',()=>$('plan-toast').hidden=true);
@@ -158,8 +260,9 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
     showPlanner();
   });
 
-  $('plan-form').addEventListener('submit',event=>{
+  $('plan-form').addEventListener('submit',async event=>{
     event.preventDefault();
+    if(!canEdit()||room!==editorRoom)return;
     const day=$('plan-date').value,value=$('plan-place').value,duration=Number($('plan-duration').value);
     const ref=catalog.has(value)?value:'',custom=value==='custom'?$('plan-custom').value.trim():'';
     if(!dayKeys.has(day)||(!ref&&!custom)||!Number.isInteger(duration)||duration<5||duration>1440){
@@ -173,28 +276,30 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
     }
     const id=editing?.id??crypto.randomUUID();
     const entry={id,ref,custom,time:normalizeTime($('plan-time').value),duration,note:$('plan-note').value.trim()};
-    if(editing?.day===day)state.entries[day]=existing.map(item=>item.id===id?entry:item);
+    const next={...visibleEntries()};
+    if(editing?.day===day)next[day]=existing.map(item=>item.id===id?entry:item);
     else{
-      if(editing)state.entries[editing.day]=entries(editing.day).filter(item=>item.id!==id);
-      state.entries[day]=[...existing,entry];
+      if(editing)next[editing.day]=entries(editing.day).filter(item=>item.id!==id);
+      next[day]=[...existing,entry];
     }
+    if(!await saveEntries(next,editorRevision))return;
     state.day=day;
+    persist();
     $('plan-editor').close();
     applyChange();
-    notify(editing?'已儲存行程變更':'已加入 '+day+' 的行程',location.hash!=='#planner');
+    notify(room?'已同步家庭行程':editing?'已儲存行程變更':'已加入 '+day+' 的行程',location.hash!=='#planner');
     editing=null;
   });
 
-  $('plan-stops').addEventListener('click',event=>{
+  $('plan-stops').addEventListener('click',async event=>{
     const button=event.target.closest('button');
-    if(!button)return;
+    if(!button||!canEdit())return;
     const {planEdit,planId,planMove,planRemove}=button.dataset;
     if(planEdit){showEditor({id:planEdit});return;}
     const stops=entries(state.day),index=stops.findIndex(entry=>entry.id===(planId??planRemove));
     if(index<0)return;
     if(planRemove){
-      state.entries[state.day]=stops.filter(entry=>entry.id!==planRemove);
-      applyChange();
+      if(!await saveEntries({...visibleEntries(),[state.day]:stops.filter(entry=>entry.id!==planRemove)}))return;
       $('plan-new').focus({preventScroll:true});
       notify('已移除這一站');
       return;
@@ -203,11 +308,25 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
     if(!stops[other])return;
     const moved=[...stops];
     [moved[index],moved[other]]=[moved[other],moved[index]];
-    state.entries[state.day]=moved;
-    applyChange();
+    if(!await saveEntries({...visibleEntries(),[state.day]:moved}))return;
     $('plan-stops').querySelector('[data-plan-id="'+CSS.escape(planId)+'"][data-plan-move="'+planMove+'"]:not(:disabled)')?.focus({preventScroll:true});
   });
 
+  window.addEventListener('trip:room-changed',()=>{
+    if(tripRoom.token===room)return;
+    room=tripRoom.token;
+    shared=null;
+    connectionError='';
+    applyChange();
+    if(room)void refreshFamily();
+  });
+  window.addEventListener('hashchange',()=>{
+    if(location.hash==='#planner')void refreshFamily();
+  });
+  setInterval(()=>{
+    if(room&&!document.hidden)void refreshFamily();
+  },8000);
   render();
+  if(room)void refreshFamily();
   return {selectDay,summary,datesFor,showEditor,entries,get day(){return state.day;}};
 }

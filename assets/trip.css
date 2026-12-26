@@ -180,6 +180,12 @@ footer div { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
 .stay-controls { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 10px; align-items: center; }
 
 .plan-day-card { padding: 13px; box-shadow: var(--shadow); }
+.plan-sharing { display: grid; gap: 8px; background: #f1f7ee; }
+.plan-sharing p { font-size: .85rem; color: var(--muted); }
+.plan-sharing a, #family-itinerary-link { color: var(--sea); font-weight: 800; font-size: .83rem; }
+.plan-sharing a { justify-self: start; min-height: 44px; display: grid; place-items: center; }
+.plan-sharing .plan-primary { justify-self: start; }
+#family-itinerary-link { display: block; width: fit-content; margin-top: 3px; min-height: 30px; }
 .plan-days { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 5px; margin-bottom: 14px; }
 .plan-days button { display: grid; place-content: center; justify-items: center; min-height: 55px; background: var(--mist); color: var(--sea); padding: 4px 2px; }
 .plan-days button[aria-pressed=true] { background: var(--sea); color: #fff; }

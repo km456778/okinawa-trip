@@ -3,6 +3,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { memoryPlanStore,parsePlanUpdate } from './shared-plan.mjs';
 
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 const LIVE_MS = 50_000;
@@ -18,6 +19,7 @@ const FILES = new Map([
   ['/assets/trip.css', ['assets/trip.css', 'text/css; charset=utf-8']],
   ['/assets/okinawa-coast.jpg', ['assets/okinawa-coast.jpg', 'image/jpeg']],
   ['/assets/itinerary.js', ['assets/itinerary.js', 'text/javascript; charset=utf-8']],
+  ['/assets/room-access.js', ['assets/room-access.js', 'text/javascript; charset=utf-8']],
   ['/assets/family-map.js', ['assets/family-map.js', 'text/javascript; charset=utf-8']],
   ['/vendor/leaflet.js', ['node_modules/leaflet/dist/leaflet.js', 'text/javascript; charset=utf-8']],
   ['/vendor/leaflet.css', ['node_modules/leaflet/dist/leaflet.css', 'text/css; charset=utf-8']],
@@ -38,13 +40,13 @@ function json(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
-async function readBody(request) {
+async function readBody(request,limit=BODY_LIMIT) {
   if(request.headers['content-type']?.split(';')[0]!=='application/json')return null;
   let size=0;
   const chunks=[];
   for await(const chunk of request){
     size+=chunk.length;
-    if(size>BODY_LIMIT)return null;
+    if(size>limit)return null;
     chunks.push(chunk);
   }
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return null;}
@@ -63,6 +65,7 @@ function validPosition(body) {
 
 export function createTripServer({roomToken,now=Date.now,rosterStore}={}) {
   const roomDigest=digest(normalizeRoomToken(roomToken));
+  const plans=rosterStore?.plans??memoryPlanStore();
   const profiles=rosterStore?.profiles??new Map();
   const sessions=new Map();
   const retired=new Map();
@@ -95,9 +98,34 @@ export function createTripServer({roomToken,now=Date.now,rosterStore}={}) {
     return true;
   }
 
-  async function family(request,response,isProfile){
+  function allowedRoom(request){
     const auth=request.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
-    if(!auth||!timingSafeEqual(roomDigest,digest(auth)))return json(response,401,{error:'invalid_invite'});
+    return !!auth&&timingSafeEqual(roomDigest,digest(auth));
+  }
+
+  function getDeviceId(request){
+    const device=request.headers['x-device-key'];
+    if(!SECRET.test(typeof device==='string'?device:''))return null;
+    return createHmac('sha256',roomDigest).update(device).digest('base64url');
+  }
+
+  async function familyPlan(request,response){
+    if(!allowedRoom(request))return json(response,401,{error:'invalid_invite'});
+    const snapshot=plan=>({
+      exists:!!plan,revision:plan?.revision??0,entries:plan?.entries??{},
+    });
+    if(request.method==='GET')return json(response,200,snapshot(await plans.read()));
+    if(request.method!=='PUT')return json(response,405,{error:'method_not_allowed'});
+    const update=parsePlanUpdate(await readBody(request,640*1024));
+    if(!update)return json(response,400,{error:'invalid_plan'});
+    const plan={revision:update.revision+1,entries:update.entries};
+    const outcome=await plans.write(plan,update.revision);
+    if(outcome==='conflict')return json(response,409,{error:'plan_changed'});
+    return json(response,200,snapshot(plan));
+  }
+
+  async function family(request,response,isProfile){
+    if(!allowedRoom(request))return json(response,401,{error:'invalid_invite'});
     expire();
     const method=request.method;
     if(method==='GET'&&!isProfile){
@@ -113,9 +141,8 @@ export function createTripServer({roomToken,now=Date.now,rosterStore}={}) {
     }
     if(!['POST','PUT','PATCH','DELETE'].includes(method))return json(response,405,{error:'method_not_allowed'});
 
-    const device=request.headers['x-device-key'];
-    if(!SECRET.test(typeof device==='string'?device:''))return json(response,400,{error:'invalid_device'});
-    const id=createHmac('sha256',roomDigest).update(device).digest('base64url');
+    const id=getDeviceId(request);
+    if(!id)return json(response,400,{error:'invalid_device'});
     if(isProfile){
       if(method==='PUT'){
         const name=displayName((await readBody(request))?.name);
@@ -188,6 +215,7 @@ export function createTripServer({roomToken,now=Date.now,rosterStore}={}) {
     const pathname=new URL(request.url,'http://local').pathname;
     if(pathname==='/healthz'&&request.method==='GET')return json(response,200,{ok:true});
     if(pathname==='/api/family'||pathname==='/api/family/profile')return family(request,response,pathname.endsWith('/profile'));
+    if(pathname==='/api/family/itinerary')return familyPlan(request,response);
     const file=FILES.get(pathname);
     if(!file||!['GET','HEAD'].includes(request.method))return json(response,404,{error:'not_found'});
     const path=new URL(file[0],import.meta.url);

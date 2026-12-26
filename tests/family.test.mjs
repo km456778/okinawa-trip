@@ -123,3 +123,28 @@ test('serves the page and Leaflet without exposing the data or source tree',asyn
   assert.equal((await fetch(origin+'/src/data.json')).status,404);
   assert.equal((await fetch(origin+'/.git/config')).status,404);
 });
+
+test('lets invited family members co-edit one itinerary and protects it from stale writes',async()=>{
+  const editor=secret(),viewer=secret();
+  const planRequest=(method,{key,token=room,body}={})=>{
+    const headers={Authorization:'Bearer '+token,'X-Device-Key':key??''};
+    if(body)headers['Content-Type']='application/json';
+    return fetch(origin+'/api/family/itinerary',{method,headers,body:body&&JSON.stringify(body)});
+  };
+  const first={revision:0,entries:{'4/10':[{id:'sample',ref:'bise',custom:'',time:'09:30',duration:60,note:'集合'}]}};
+  assert.equal((await planRequest('GET',{key:viewer,token:secret()})).status,401);
+  assert.equal((await planRequest('GET',{key:viewer})).status,200);
+  assert.equal((await (await planRequest('GET',{key:viewer})).json()).exists,false);
+  const published=await planRequest('PUT',{key:editor,body:first});
+  assert.equal(published.status,200);
+  assert.equal((await published.json()).revision,1);
+  const read=await planRequest('GET',{key:viewer});
+  assert.equal(read.headers.get('Cache-Control'),'no-store');
+  assert.deepEqual(await read.json(),{exists:true,revision:1,entries:first.entries});
+  assert.equal((await planRequest('PUT',{key:viewer,token:secret(),body:{...first,revision:1}})).status,401);
+  assert.equal((await planRequest('PUT',{key:editor,body:first})).status,409);
+  const invalid={revision:1,entries:{'4/10':[{...first.entries['4/10'][0],time:'31:00'}]}};
+  assert.equal((await planRequest('PUT',{key:editor,body:invalid})).status,400);
+  assert.equal((await planRequest('PUT',{key:viewer,body:{revision:1,entries:{'4/11':first.entries['4/10']}}})).status,200);
+  assert.equal((await (await planRequest('GET',{key:editor})).json()).entries['4/11'][0].id,'sample');
+});

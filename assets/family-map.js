@@ -1,7 +1,5 @@
 const $=id=>document.getElementById(id);
 const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
-const keyName='okinawa-family-room';
-const deviceStorage='okinawa-family-device-v1';
 const nameStorage='okinawa-family-display-name';
 const mapHash='#family-map';
 const pollMs=3000;
@@ -9,7 +7,7 @@ const positionOptions={enableHighAccuracy:false,maximumAge:5000,timeout:10000};
 const colors=['#11574e','#a14b20','#285998','#7c4059','#644586','#906426'];
 const memberLabels={sharing:'分享中',stopped:'已停止分享',stale:'位置未更新',never:'尚未分享'};
 const locationClock=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-let token='',connected=false,polling=false,current=null,stopping=false,savingName=false,leaving=false,fallbackDevice='';
+let token=tripRoom.token,connected=false,polling=false,current=null,stopping=false,savingName=false,leaving=false;
 let profile=null,profileQueue=Promise.resolve(),savedName='';
 let map,markers,mapSetup,needsFit=true,lastData=[],lastRoster=[];
 
@@ -18,10 +16,7 @@ function setStatus(message){$('family-status').textContent=message;}
 function rememberRoom(value){
   if(token!==value)profile=null;
   token=value;
-  try{
-    if(value)sessionStorage.setItem(keyName,value);
-    else sessionStorage.removeItem(keyName);
-  }catch{}
+  tripRoom.remember(value);
 }
 
 function selectMap(){
@@ -218,32 +213,10 @@ async function poll(){
   }finally{polling=false;}
 }
 
-function newKey(){
-  return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
-    .replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
-}
-
-function readDeviceKey(){
-  try{
-    const stored=localStorage.getItem(deviceStorage);
-    if(tokenPattern.test(stored??''))return stored;
-    fallbackDevice||=newKey();
-    localStorage.setItem(deviceStorage,fallbackDevice);
-  }catch{
-    fallbackDevice||=newKey();
-  }
-  return fallbackDevice;
-}
-
-function deviceKey(){
-  return navigator.locks?navigator.locks.request(deviceStorage,readDeviceKey):readDeviceKey();
-}
-
 function registerProfile(room,name){
   const save=profileQueue.then(async()=>{
     if(token!==room||leaving)return null;
-    let device;
-    try{device=await deviceKey();}catch{device=readDeviceKey();}
+    const device=await tripRoom.deviceKey();
     if(token!==room||leaving)return null;
     const {id}=await api('PUT',room,{device},{name},{profileOnly:true});
     if(token!==room)return null;
@@ -304,7 +277,7 @@ async function startSharing(){
     setStatus('這個網址無法使用 GPS，請透過 HTTPS 開啟家庭地圖。');
     return;
   }
-  const session={name,room:token,share:newKey(),sentAt:0,firstSentAt:0,pending:null};
+  const session={name,room:token,share:tripRoom.newKey(),sentAt:0,firstSentAt:0,pending:null};
   current=session;
   updateControls();
   setStatus('正在取得這台裝置的位置…');
@@ -365,7 +338,6 @@ async function stopSharing({message='已停止分享位置。',unloading=false,r
   }
 }
 
-try{token=sessionStorage.getItem(keyName)||'';}catch{}
 try{savedName=localStorage.getItem(nameStorage)||'';}catch{}
 $('family-name').value=savedName;
 importInvite();

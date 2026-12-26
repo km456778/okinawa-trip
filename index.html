@@ -72,6 +72,11 @@
   </section>
 
   <section id="planner" data-trip-panel aria-label="行程規劃" hidden>
+    <div class="card plan-sharing">
+      <p id="plan-share-status" role="status"></p>
+      <button id="plan-import" class="plan-primary" type="button" hidden>帶入此裝置的舊行程</button>
+      <a id="plan-join-link" href="#family-map">加入家庭房間</a>
+    </div>
     <div class="card plan-day-card">
       <div id="plan-days" class="plan-days" role="group" aria-label="選擇規劃日期"></div>
       <div class="plan-summary">
@@ -123,7 +128,7 @@
   </form>
   <div id="family-room" hidden>
     <div class="family-toolbar card">
-      <span id="family-count" aria-live="polite"></span>
+      <div><span id="family-count" aria-live="polite"></span><a href="#planner" id="family-itinerary-link">查看家庭行程</a></div>
       <button id="family-copy" type="button">複製邀請連結</button>
       <input id="family-invite-output" aria-label="家庭地圖邀請連結" readonly hidden>
     </div>
@@ -164,6 +169,7 @@
   </div>
 </nav>
 
+<script src="assets/room-access.js"></script>
 <script src="assets/itinerary.js"></script>
 <script>
 {
