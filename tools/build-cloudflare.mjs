@@ -22,9 +22,10 @@ for(const [source,destination] of files){
 }
 await writeFile(new URL('_headers',target),`/*
   X-Content-Type-Options: nosniff
-  Referrer-Policy: no-referrer
+  Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: geolocation=(self)
 /site-move/receive*
   Cache-Control: no-store
+  Referrer-Policy: no-referrer
   X-Frame-Options: DENY
 `);

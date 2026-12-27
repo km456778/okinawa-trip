@@ -55,7 +55,7 @@ node build.mjs <密碼1> <密碼2>           # 重新加密並產生 index.html�
 用 Node.js 22.19 以上執行 `npm ci`、`npm test` 和 `npm run build:cloudflare`。Wrangler 從 `.cf-assets` 上傳網頁與 Leaflet，會保留 Cloudflare 版本的舊邀請連結辨識。使用 Cloudflare Workers Free 和 SQLite-backed Durable Objects。
 
 1. 先把支援家庭名單搬移的版本部署到 Render，保持原站的 `TRIP_MOVE_ORIGIN` 空白。
-2. 部署 Worker，將原本的 `TRIP_ROOM_TOKEN` 和 `TRIP_PLAN_DATABASE_URL` 設為 Worker 的 Secrets，使兩站的行程共用同一筆 Neon 資料和版本。第一次讀取家庭地圖時，Durable Object 會從 Render 搬入暱稱與最後更新時間。即時座標只存在記憶體，並遵循原有的到期及停止分享規則。
+2. 以原邀請授權從 Render 的 `/api/family/migration-roster` 唯讀取得名單。部署 Worker，將原本的 `TRIP_ROOM_TOKEN` 和 `TRIP_PLAN_DATABASE_URL` 設為 Worker Secrets，使兩站的行程共用同一筆 Neon 資料和版本。第一次讀取家庭地圖前，將名單陣列設為臨時 Secret `TRIP_INITIAL_ROSTER`。核對 Durable Object 中的名單後移除臨時 Secret。即時座標只存在記憶體，並遵循原有的到期及停止分享規則。
 3. 從 Worker 驗證原邀請、家庭名單與同一份行程後，在 Render 設定 `TRIP_MOVE_ORIGIN` 為新站的 HTTPS origin。開舊邀請會保留原房間並轉接；有本機資料的瀏覽器可選擇帶著草稿和暱稱開啟新版。「帶入」會在加入尚未建立行程的家庭房間後出現。原網址帶 `?legacy=1` 可以查看原站的本機資料，家庭地圖會用 Cloudflare 的同一個房間。
 
 驗收可用 Wrangler 的 `verification` 環境、獨立金鑰和已初始化的 Neon 測試房間，避免寫入正式行程或地圖。Worker 的 `/healthz` 回報執行環境，正式驗收仍需用邀請呼叫家庭行程和家庭地圖 API。

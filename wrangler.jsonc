@@ -10,9 +10,6 @@
     "directory": ".cf-assets",
     "run_worker_first": ["/api/*", "/healthz"]
   },
-  "vars": {
-    "TRIP_LEGACY_ORIGIN": "https://okinawa-trip-family.onrender.com"
-  },
   "durable_objects": {
     "bindings": [{"name": "FAMILY_ROOMS", "class_name": "FamilyRoom"}]
   },
@@ -22,7 +19,6 @@
   "env": {
     "verification": {
       "name": "okinawa-trip-family-verification",
-      "vars": {"TRIP_LEGACY_ORIGIN": ""},
       "durable_objects": {
         "bindings": [{"name": "FAMILY_ROOMS", "class_name": "FamilyRoom"}]
       },

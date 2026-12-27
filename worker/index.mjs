@@ -6,17 +6,11 @@ import { planRoomId,postgresPlanQueries } from '../postgres-plan-queries.mjs';
 const profilePrefix='profile:';
 const profileKey=id=>profilePrefix+id;
 
-async function loadRoster(storage,legacyOrigin,roomToken){
+async function loadRoster(storage,rosterSeed){
   if(!await storage.get('rosterInitialized')){
     const initial={rosterInitialized:true};
-    if(legacyOrigin){
-      const response=await fetch(new URL('/api/family/migration-roster',legacyOrigin),{
-        headers:{Authorization:'Bearer '+roomToken},
-        signal:AbortSignal.timeout(20_000),
-        redirect:'error',
-      });
-      if(!response.ok)throw new Error('Cannot read the existing family roster.');
-      const {roster}=await response.json();
+    if(rosterSeed){
+      const roster=JSON.parse(rosterSeed);
       if(!Array.isArray(roster)||roster.length>40)throw new Error('Invalid existing family roster.');
       for(const {id,name,lastPositionAt,state} of roster){
         if(!/^[A-Za-z0-9_-]{43}$/.test(id)||!displayName(name)||
@@ -41,7 +35,7 @@ export class FamilyRoom extends DurableObject {
     super(ctx,env);
     const roomToken=normalizeRoomToken(env.TRIP_ROOM_TOKEN);
     this.api=ctx.blockConcurrencyWhile(async()=>{
-      const rosterStore=await loadRoster(ctx.storage,env.TRIP_LEGACY_ORIGIN,roomToken);
+      const rosterStore=await loadRoster(ctx.storage,env.TRIP_INITIAL_ROSTER);
       return createFamilyApi({roomToken,rosterStore});
     });
   }
