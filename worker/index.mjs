@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { neon } from '@neondatabase/serverless';
-import { createFamilyApi,displayName,json,normalizeRoomToken,roomAuthorized } from '../family-api.mjs';
+import { createFamilyApi,dispatchFamily,displayName,isFamilyRoute,json,managementInvitationPath,normalizeRoomToken } from '../family-api.mjs';
 import { planRoomId,postgresPlanQueries } from '../postgres-plan-queries.mjs';
 
 const profilePrefix='profile:';
@@ -23,10 +23,18 @@ async function loadRoster(storage,rosterSeed){
     await storage.put(initial);
   }
   const records=await storage.list({prefix:profilePrefix});
+  const profiles=new Map(),removedProfiles=new Set();
+  for(const [key,record] of records){
+    const id=key.slice(profilePrefix.length);
+    if(record.removed)removedProfiles.add(id);
+    else profiles.set(id,record);
+  }
   return {
-    profiles:new Map([...records].map(([key,value])=>[key.slice(profilePrefix.length),value])),
+    profiles,removedProfiles,
     write:(id,profile)=>storage.put(profileKey(id),profile),
-    remove:id=>storage.delete(profileKey(id)),
+    remove:(id,rememberRemoval)=>rememberRemoval
+      ?storage.put(profileKey(id),{removed:true})
+      :storage.delete(profileKey(id)),
   };
 }
 
@@ -35,35 +43,42 @@ export class FamilyRoom extends DurableObject {
     super(ctx,env);
     const roomToken=normalizeRoomToken(env.TRIP_ROOM_TOKEN);
     this.api=ctx.blockConcurrencyWhile(async()=>{
-      const rosterStore=await loadRoster(ctx.storage,env.TRIP_INITIAL_ROSTER);
-      return createFamilyApi({roomToken,rosterStore});
+      const storage=ctx.storage;
+      const rosterStore=await loadRoster(storage,env.TRIP_INITIAL_ROSTER);
+      const inviteStore={
+        initial:await storage.get('currentInvite'),
+        write:value=>storage.put('currentInvite',value),
+      };
+      const plans=postgresPlanQueries((text,values)=>neon(env.TRIP_PLAN_DATABASE_URL,{
+        fetchOptions:{signal:AbortSignal.timeout(6500)},
+      }).query(text,values,{fullResults:true}),planRoomId(roomToken));
+      return createFamilyApi({roomToken,rosterStore,plans,adminId:env.TRIP_ROSTER_ADMIN_ID,inviteStore});
     });
   }
 
   async fetch(request){
-    return (await this.api).family(request,new URL(request.url).pathname==='/api/family/profile');
+    return dispatchFamily(await this.api,request,new URL(request.url).pathname);
   }
 }
 
 export default {
   async fetch(request,env){
     const {pathname}=new URL(request.url);
-    const isPlan=pathname==='/api/family/itinerary';
-    const isMap=pathname==='/api/family'||pathname==='/api/family/profile';
     if(pathname==='/healthz'&&request.method==='GET'){
       return json(200,{ok:true,planStorage:'postgres',hosting:'cloudflare'});
     }
-    if(!isPlan&&!isMap)return json(404,{error:'not_found'});
+    if(!isFamilyRoute(pathname))return json(404,{error:'not_found'});
+    if(pathname!==managementInvitationPath&&!/^Bearer [A-Za-z0-9_-]{43}$/.test(request.headers.get('authorization')??'')){
+      return json(401,{error:'invalid_invite'});
+    }
+    if(pathname===managementInvitationPath&&!/^[A-Za-z0-9_-]{43}$/.test(request.headers.get('x-device-key')??'')){
+      return json(403,{error:'not_admin'});
+    }
     try{
       const roomToken=normalizeRoomToken(env.TRIP_ROOM_TOKEN);
-      if(!roomAuthorized(request,roomToken))return json(401,{error:'invalid_invite'});
-      const roomId=planRoomId(roomToken);
-      if(isMap)return await env.FAMILY_ROOMS.getByName(roomId).fetch(request);
-      const sql=neon(env.TRIP_PLAN_DATABASE_URL,{fetchOptions:{signal:AbortSignal.timeout(6500)}});
-      const plans=postgresPlanQueries((text,values)=>sql.query(text,values,{fullResults:true}),roomId);
-      return await createFamilyApi({roomToken,plans}).familyPlan(request);
+      return await env.FAMILY_ROOMS.getByName(planRoomId(roomToken)).fetch(request);
     }catch{
-      console.error(isPlan?'Family itinerary request failed.':'Family map request failed.');
+      console.error('Family room request failed.');
       return json(503,{error:'service_unavailable'});
     }
   },

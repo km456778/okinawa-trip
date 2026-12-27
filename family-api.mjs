@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { parsePlanUpdate } from './shared-plan.mjs';
 
@@ -11,13 +11,25 @@ const MAX_RETIRED = 120;
 const MAX_MEMBERS = 40;
 const BODY_LIMIT = 1024;
 const digest = value => createHash('sha256').update(value).digest();
+export const managementInvitationPath='/api/family/admin/invitation';
+const memberPath=/^\/api\/family\/members\/([A-Za-z0-9_-]{43})$/;
+
+export function isFamilyRoute(path){
+  return ['/api/family','/api/family/profile','/api/family/itinerary',managementInvitationPath].includes(path)||
+    memberPath.test(path);
+}
+
+export function dispatchFamily(api,request,path){
+  if(path==='/api/family/itinerary')return api.familyPlan(request);
+  if(path===managementInvitationPath)return api.manageInvitation(request);
+  const member=path.match(memberPath);
+  return member?api.manageMember(request,member[1]):api.family(request,path==='/api/family/profile');
+}
 
 function hasRoomAuthorization(request,roomDigest){
   const auth=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
   return !!auth&&timingSafeEqual(roomDigest,digest(auth));
 }
-
-export const roomAuthorized=(request,roomToken)=>hasRoomAuthorization(request,digest(roomToken));
 
 export function normalizeRoomToken(value){
   if(SECRET.test(value??''))return value;
@@ -53,11 +65,16 @@ function validPosition(body) {
     Number.isFinite(body.accuracy)&&body.accuracy>=0&&body.accuracy<=100000;
 }
 
-export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans}){
-  const roomDigest=digest(normalizeRoomToken(roomToken));
-  const allowsRoom=request=>hasRoomAuthorization(request,roomDigest);
+export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans,adminId,inviteStore}){
+  const identityToken=normalizeRoomToken(roomToken);
+  const roomDigest=digest(identityToken);
+  let invitation=inviteStore?.initial??identityToken;
+  let invitationDigest=digest(invitation);
+  let rotating=false;
+  const allowsRoom=request=>hasRoomAuthorization(request,invitationDigest);
 
   const profiles=rosterStore?.profiles??new Map();
+  const removedProfiles=rosterStore?.removedProfiles??new Set();
   const sessions=new Map();
   const retired=new Map();
   const expire=()=>{
@@ -71,7 +88,18 @@ export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans}){
 
   function saveProfile(id,profile){
     profiles.set(id,profile);
+    removedProfiles.delete(id);
     return rosterStore?.write(id,profile);
+  }
+
+  async function removeMember(id,rememberRemoval){
+    const session=sessions.get(id);
+    if(session&&!retire(id,session.lease,now()))return json(429,{error:'room_busy'});
+    sessions.delete(id);
+    profiles.delete(id);
+    if(rememberRemoval)removedProfiles.add(id);
+    await rosterStore?.remove(id,rememberRemoval);
+    return json(200,{ok:true});
   }
 
   function memberState(id,profile){
@@ -93,6 +121,38 @@ export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans}){
     return createHmac('sha256',roomDigest).update(device).digest('base64url');
   }
 
+  const isAdmin=id=>SECRET.test(adminId??'')&&id===adminId;
+
+  async function manageInvitation(request){
+    if(!inviteStore||!isAdmin(getDeviceId(request)))return json(403,{error:'not_admin'});
+    if(request.method==='GET')return json(200,{invitation});
+    if(request.method!=='PUT')return json(405,{error:'method_not_allowed'});
+    if(!allowsRoom(request))return json(401,{error:'invalid_invite'});
+    if(rotating)return json(409,{error:'invite_rotating'});
+    rotating=true;
+    try{
+      const next=randomBytes(32).toString('base64url');
+      await inviteStore.write(next);
+      invitation=next;
+      invitationDigest=digest(next);
+      sessions.clear();
+      retired.clear();
+      return json(200,{invitation});
+    }finally{
+      rotating=false;
+    }
+  }
+
+  async function manageMember(request,id){
+    if(!allowsRoom(request))return json(401,{error:'invalid_invite'});
+    if(!isAdmin(getDeviceId(request)))return json(403,{error:'not_admin'});
+    if(request.method!=='DELETE')return json(405,{error:'method_not_allowed'});
+    if(id===adminId)return json(409,{error:'cannot_remove_admin'});
+    if(!profiles.has(id))return json(404,{error:'unknown_member'});
+    expire();
+    return removeMember(id,true);
+  }
+
   async function familyPlan(request){
     if(!allowsRoom(request))return json(401,{error:'invalid_invite'});
     const snapshot=plan=>({
@@ -101,6 +161,7 @@ export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans}){
     if(request.method==='GET')return json(200,snapshot(await plans.read()));
     if(request.method!=='PUT')return json(405,{error:'method_not_allowed'});
     const update=parsePlanUpdate(await readBody(request,640*1024));
+    if(!allowsRoom(request))return json(401,{error:'invalid_invite'});
     if(!update)return json(400,{error:'invalid_plan'});
     const plan={revision:update.revision+1,entries:update.entries};
     const outcome=await plans.write(plan,update.revision);
@@ -122,7 +183,10 @@ export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans}){
       const roster=[...profiles].map(([id,profile])=>({
         id,name:profile.name,lastPositionAt:profile.lastPositionAt,state:memberState(id,profile),
       }));
-      return json(200,{serverTime:now(),members,roster});
+      const viewerId=getDeviceId(request);
+      return json(200,{serverTime:now(),members,roster,...(viewerId?{
+        viewerId,canManage:isAdmin(viewerId),removed:removedProfiles.has(viewerId),
+      }:{})});
     }
     if(!['POST','PUT','PATCH','DELETE'].includes(method))return json(405,{error:'method_not_allowed'});
 
@@ -130,20 +194,19 @@ export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans}){
     if(!id)return json(400,{error:'invalid_device'});
     if(isProfile){
       if(method==='PUT'){
-        const name=displayName((await readBody(request))?.name);
+        const body=await readBody(request);
+        if(!allowsRoom(request))return json(401,{error:'invalid_invite'});
+        const name=displayName(body?.name);
         if(!name)return json(400,{error:'invalid_name'});
+        if(removedProfiles.has(id)&&body?.manual!==true)return json(409,{error:'member_removed'});
         const profile=profiles.get(id);
         if(!profile&&profiles.size>=MAX_MEMBERS)return json(429,{error:'roster_full'});
         await saveProfile(id,{lastPositionAt:null,stopped:false,...profile,name});
         return json(200,{id});
       }
       if(method==='DELETE'){
-        const session=sessions.get(id);
-        if(session&&!retire(id,session.lease,now()))return json(429,{error:'room_busy'});
-        sessions.delete(id);
-        profiles.delete(id);
-        await rosterStore?.remove(id);
-        return json(200,{ok:true});
+        if(removedProfiles.has(id))return json(200,{ok:true});
+        return removeMember(id,false);
       }
       return json(405,{error:'method_not_allowed'});
     }
@@ -153,6 +216,10 @@ export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans}){
     const lease=digest(share).toString('base64url');
     const retirement=id+':'+lease;
     const body=method==='DELETE'?null:await readBody(request);
+    if(!allowsRoom(request))return json(401,{error:'invalid_invite'});
+    if(removedProfiles.has(id)){
+      return method==='DELETE'?json(200,{ok:true}):json(409,{error:'member_removed'});
+    }
     if((method==='POST'||method==='PUT')&&!validPosition(body))return json(400,{error:'invalid_position'});
     const name=method==='DELETE'?null:displayName(body?.name);
     if(method!=='DELETE'&&!name)return json(400,{error:'invalid_name'});
@@ -193,5 +260,5 @@ export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans}){
     return json(200,{id});
   }
 
-  return {allowsRoom,expire,family,familyPlan};
+  return {expire,family,familyPlan,manageInvitation,manageMember};
 }

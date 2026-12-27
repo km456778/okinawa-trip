@@ -3,6 +3,8 @@ const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
 const nameStorage='okinawa-family-display-name';
 const previousOrigin=document.querySelector('meta[name=family-previous-origin]')?.content;
 const mapHash='#family-map';
+const adminInvite='./api/family/admin/invitation';
+const rotateButton=$('family-rotate');
 const pollMs=3000;
 const positionOptions={enableHighAccuracy:false,maximumAge:5000,timeout:10000};
 const colors=['#11574e','#a14b20','#285998','#7c4059','#644586','#906426'];
@@ -10,12 +12,18 @@ const memberLabels={sharing:'分享中',stopped:'已停止分享',stale:'位置�
 const locationClock=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 let token=tripRoom.token,connected=false,polling=false,current=null,stopping=false,savingName=false,leaving=false;
 let profile=null,profileQueue=Promise.resolve(),savedName='';
+let viewerId=null,canManage=false,managing=false,recoveryChecked=false;
 let map,markers,mapSetup,needsFit=true,lastData=[],lastRoster=[];
 
 function setStatus(message){$('family-status').textContent=message;}
 
 function rememberRoom(value){
-  if(token!==value)profile=null;
+  if(token!==value){
+    profile=null;
+    viewerId=null;
+    canManage=false;
+    connected=false;
+  }
   token=value;
   tripRoom.remember(value);
 }
@@ -33,14 +41,15 @@ function importInvite(){
   window.dispatchEvent(new Event('hashchange'));
 }
 
-async function api(method,room,session,body,{keepalive=false,profileOnly=false}={}){
-  const headers={Authorization:'Bearer '+room,Accept:'application/json'};
+async function api(method,room,session,body,{keepalive=false,profileOnly=false,endpoint}={}){
+  const headers={Accept:'application/json'};
+  if(room)headers.Authorization='Bearer '+room;
   if(session){
     headers['X-Device-Key']=session.device;
     if(session.share)headers['X-Share-Key']=session.share;
   }
   if(body)headers['Content-Type']='application/json';
-  const result=await fetch(new URL(profileOnly?'./api/family/profile':'./api/family',document.baseURI),{
+  const result=await fetch(new URL(endpoint??(profileOnly?'./api/family/profile':'./api/family'),document.baseURI),{
     method,headers,body:body?JSON.stringify(body):undefined,
     cache:'no-store',keepalive,signal:AbortSignal.timeout(6000),
   });
@@ -59,6 +68,10 @@ function updateControls(){
   $('family-name').disabled=savingName||leaving;
   $('family-save-name').disabled=savingName||leaving;
   $('family-leave').disabled=stopping||savingName||leaving;
+  if(rotateButton){
+    rotateButton.hidden=!canManage;
+    rotateButton.disabled=managing||leaving;
+  }
 }
 
 async function initMap(){
@@ -90,13 +103,14 @@ async function initMap(){
 }
 
 function memberLabel(member){
-  return member.name+(member.id===(profile?.id??current?.id)?'（你）':'');
+  return member.name+(member.id===(viewerId??profile?.id??current?.id)?'（你）':'');
 }
 
 function drawMembers(data,roster){
   lastData=data;
   lastRoster=roster;
   const focused=document.activeElement.dataset.member;
+  const focusedRemoval=document.activeElement.dataset.removeMember;
   $('family-count').textContent=data.length+' 人分享中';
   $('family-roster-count').textContent=roster.length+' 位成員';
   $('family-empty').hidden=roster.length>0;
@@ -114,6 +128,7 @@ function drawMembers(data,roster){
     const name=document.createElement('span');
     name.className='family-person-name';
     name.textContent=memberLabel(person);
+    if(canManage&&person.id===viewerId)name.textContent+=' · 管理員';
     const status=document.createElement('span');
     status.className='family-person-state';
     status.dataset.state=person.state;
@@ -131,6 +146,8 @@ function drawMembers(data,roster){
     }
     info.append(name,status,meta);
     row.append(info);
+    const actions=document.createElement('div');
+    actions.className='family-member-actions';
     if(position){
       const button=document.createElement('button');
       button.type='button';
@@ -142,12 +159,22 @@ function drawMembers(data,roster){
         $('family-map-canvas').scrollIntoView({block:'center'});
         map.setView([position.lat,position.lng],15);
       });
-      row.append(button);
+      actions.append(button);
     }
+    if(canManage&&person.id!==viewerId){
+      const remove=document.createElement('button');
+      remove.type='button';
+      remove.dataset.removeMember=person.id;
+      remove.textContent='移除';
+      remove.setAttribute('aria-label','從家庭名單移除'+person.name);
+      remove.addEventListener('click',()=>void removeFamilyMember(person));
+      actions.append(remove);
+    }
+    if(actions.childElementCount)row.append(actions);
     $('family-people').append(row);
   }
   for(const member of data){
-    const mine=member.id===(profile?.id??current?.id);
+    const mine=member.id===(viewerId??profile?.id??current?.id);
     const color=colors[member.id.charCodeAt(0)%colors.length];
     if(markers){
       const popup=document.createElement('span');
@@ -162,6 +189,7 @@ function drawMembers(data,roster){
     fitMembers();
   }
   if(focused)$('family-people').querySelector('button[data-member="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
+  if(focusedRemoval)$('family-people').querySelector('button[data-remove-member="'+CSS.escape(focusedRemoval)+'"]')?.focus({preventScroll:true});
 }
 
 function fitMembers(){
@@ -175,19 +203,32 @@ function inMap(){
 }
 
 async function poll(){
-  if(!token||polling||leaving||!inMap())return;
+  if(polling||leaving||managing||!inMap()||(!token&&recoveryChecked))return;
   polling=true;
-  const room=token;
+  let room=token;
   try{
-    let {members,roster}=await api('GET',room);
+    const identity={device:await tripRoom.deviceKey()};
     if(token!==room)return;
-    const joined=!connected;
+    if(!room){
+      recoveryChecked=true;
+      try{
+        const {invitation}=await api('GET','',identity,undefined,{endpoint:adminInvite});
+        if(token!==room||!tokenPattern.test(invitation))return;
+        rememberRoom(invitation);
+        room=invitation;
+      }catch{return;}
+    }
+    let snapshot=await api('GET',room,identity);
+    if(token!==room||managing)return;
     connected=true;
+    viewerId=snapshot.viewerId??null;
+    canManage=snapshot.canManage===true;
     updateControls();
-    if(savedName&&!savingName&&!leaving&&(!profile||!roster.some(member=>member.id===profile.id))){
+    if(snapshot.removed&&current)void stopSharing({release:false,message:'這台裝置已從家庭名單移除。'});
+    if(!snapshot.removed&&savedName&&!savingName&&!leaving&&(!profile||!snapshot.roster.some(member=>member.id===profile.id))){
       try{
         const existing=await registerProfile(room,savedName);
-        if(existing&&token===room)({members,roster}=await api('GET',room));
+        if(existing&&token===room)snapshot=await api('GET',room,identity);
       }catch{
         if(token===room)setStatus('暱稱暫時無法加入家庭清單，連線恢復後會再試。');
       }
@@ -197,14 +238,15 @@ async function poll(){
     }
     if(token!==room)return;
     if(inMap())map?.invalidateSize({pan:false});
-    if(!leaving)drawMembers(members,roster);
-    if(!current&&!stopping&&map&&(joined||$('family-status').textContent.startsWith('家庭地圖服務目前連不上')))setStatus('');
+    if(!leaving)drawMembers(snapshot.members,snapshot.roster);
+    const status=$('family-status').textContent;
+    if(!current&&!stopping&&map&&(status==='正在加入家庭地圖…'||status.startsWith('家庭地圖服務目前連不上')))setStatus('');
   }catch(error){
     if(token!==room)return;
     if(error.message==='invalid_invite'){
-      void stopSharing();
-      connected=false;
+      void stopSharing({release:false});
       rememberRoom('');
+      recoveryChecked=false;
       updateControls();
       setStatus('這個邀請連結已失效。請向家人索取新的連結。');
     }else{
@@ -214,12 +256,12 @@ async function poll(){
   }finally{polling=false;}
 }
 
-function registerProfile(room,name){
+function registerProfile(room,name,manual=false){
   const save=profileQueue.then(async()=>{
     if(token!==room||leaving)return null;
     const device=await tripRoom.deviceKey();
     if(token!==room||leaving)return null;
-    const {id}=await api('PUT',room,{device},{name},{profileOnly:true});
+    const {id}=await api('PUT',room,{device},{name,manual},{profileOnly:true});
     if(token!==room)return null;
     profile={id,device,name};
     return profile;
@@ -263,6 +305,8 @@ function publish(session,position){
         void stopSharing({release:false,message:'這台裝置已改由另一個分頁分享位置。'});
       }else if(error.message==='share_inactive'){
         void stopSharing({release:false,message:'位置分享已中斷，請重新開啟分享。'});
+      }else if(error.message==='member_removed'){
+        void stopSharing({release:false,message:'這台裝置已從家庭名單移除。'});
       }else{
         setStatus('位置暫時傳不出去，會在連線恢復時重試。');
       }
@@ -283,7 +327,7 @@ async function startSharing(){
   updateControls();
   setStatus('正在取得這台裝置的位置…');
   try{
-    const registered=profile?.name===name?profile:await registerProfile(session.room,name);
+    const registered=await registerProfile(session.room,name,true);
     if(current!==session||!registered)return;
     session.device=registered.device;
   }catch{
@@ -354,7 +398,7 @@ $('family-profile').addEventListener('submit',async event=>{
   savingName=true;
   updateControls();
   try{
-    await registerProfile(room,name);
+    await registerProfile(room,name,true);
     if(token===room)setStatus('已將顯示暱稱同步到家庭清單。');
     void poll();
   }catch{
@@ -365,14 +409,55 @@ $('family-profile').addEventListener('submit',async event=>{
   }
 });
 $('family-fit').addEventListener('click',fitMembers);
-$('family-copy').addEventListener('click',async()=>{
+async function copyFamilyInvite(message){
   const invite=new URL('./',document.baseURI);
   invite.hash=new URLSearchParams({family:token}).toString();
-  try{await navigator.clipboard.writeText(invite.href);setStatus('已複製邀請連結，只分享給家人。');}
+  try{await navigator.clipboard.writeText(invite.href);setStatus(message);}
   catch{
     $('family-invite-output').hidden=false;
     $('family-invite-output').value=invite.href;
     $('family-invite-output').select();
+    setStatus('請複製上方的家庭邀請連結。');
+  }
+}
+$('family-copy').addEventListener('click',()=>void copyFamilyInvite('已複製邀請連結，只分享給家人。'));
+
+async function removeFamilyMember(person){
+  if(!canManage||managing||!window.confirm('要將「'+person.name+'」從家庭名單移除嗎？'))return;
+  managing=true;
+  updateControls();
+  const room=token;
+  try{
+    await api('DELETE',room,{device:await tripRoom.deviceKey()},undefined,{endpoint:'./api/family/members/'+person.id});
+    if(token!==room)return;
+    drawMembers(lastData.filter(member=>member.id!==person.id),lastRoster.filter(member=>member.id!==person.id));
+    setStatus('已移除「'+person.name+'」。');
+  }catch{
+    if(token===room)setStatus('暫時無法移除這台裝置，請稍後再試。');
+  }finally{
+    managing=false;
+    updateControls();
+    void poll();
+  }
+}
+
+rotateButton?.addEventListener('click',async()=>{
+  if(!canManage||managing||!window.confirm('換發後，原邀請會立即失效，家人需要用新連結重新加入。確定要換發嗎？'))return;
+  managing=true;
+  const room=token;
+  updateControls();
+  try{
+    const {invitation}=await api('PUT',room,{device:await tripRoom.deviceKey()},undefined,{endpoint:adminInvite});
+    if(token!==room||!tokenPattern.test(invitation))return;
+    rememberRoom(invitation);
+    void stopSharing({release:false});
+    await copyFamilyInvite('新邀請已複製，請傳給家人。');
+  }catch{
+    if(token===room)setStatus('暫時無法換發邀請，請稍後再試。');
+  }finally{
+    managing=false;
+    updateControls();
+    void poll();
   }
 });
 $('family-join').addEventListener('submit',event=>{
@@ -404,6 +489,7 @@ $('family-leave').addEventListener('click',async()=>{
     await stopSharing();
     await profileQueue;
     if(profile)await api('DELETE',token,profile,undefined,{profileOnly:true});
+    recoveryChecked=true;
     rememberRoom('');
     profile=null;
     connected=false;

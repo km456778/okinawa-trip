@@ -1,7 +1,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash,createHmac,randomBytes } from 'node:crypto';
 import { createTripServer } from '../server.mjs';
+import { createFamilyApi,dispatchFamily } from '../family-api.mjs';
+import { memoryPlanStore } from '../shared-plan.mjs';
 
 const secret=()=>randomBytes(32).toString('base64url');
 const room=secret();
@@ -175,4 +177,50 @@ test('lets invited family members co-edit one itinerary and protects it from sta
   assert.equal((await planRequest('PUT',{key:editor,body:invalid})).status,400);
   assert.equal((await planRequest('PUT',{key:viewer,body:{revision:1,entries:{'4/11':first.entries['4/10']}}})).status,200);
   assert.equal((await (await planRequest('GET',{key:editor})).json()).entries['4/11'][0].id,'sample');
+});
+
+test('binds management to one device and rotates invites without changing the room or its itinerary',async()=>{
+  const initial=secret(),adminDevice=secret(),guestDevice=secret();
+  const roomDigest=createHash('sha256').update(initial).digest();
+  const adminId=createHmac('sha256',roomDigest).update(adminDevice).digest('base64url');
+  let persisted;
+  const plans=memoryPlanStore(),profiles=new Map(),removedProfiles=new Set();
+  const startApi=()=>createFamilyApi({
+    roomToken:initial,adminId,plans,rosterStore:{profiles,removedProfiles,write:async()=>{},remove:async()=>{}},
+    inviteStore:{initial:persisted,write:async token=>{persisted=token;}},
+  });
+  let api=startApi();
+  const call=(path,method='GET',{key=guestDevice,invite=initial,body}={})=>{
+    const headers={'X-Device-Key':key};
+    if(invite)headers.Authorization='Bearer '+invite;
+    if(body)headers['Content-Type']='application/json';
+    return dispatchFamily(api,new Request('http://test'+path,{
+      method,headers,body:body&&JSON.stringify(body),
+    }),path);
+  };
+  const family='/api/family',profile=family+'/profile',plan=family+'/itinerary',settings=family+'/admin/invitation';
+  const guest=await call(profile,'PUT',{body:{name:'可以共編的家人'}});
+  const guestId=(await guest.json()).id;
+  await call(profile,'PUT',{key:adminDevice,body:{name:'裝置管理員'}});
+  assert.equal((await (await call(family)).json()).canManage,false);
+  assert.equal((await (await call(family,'GET',{key:adminDevice})).json()).canManage,true);
+  assert.equal((await call(settings,'GET',{key:adminId,invite:''})).status,403);
+  assert.equal((await call(settings,'PUT')).status,403);
+  assert.equal((await call(family+'/members/'+guestId,'DELETE')).status,403);
+  assert.equal((await call(family+'/members/'+adminId,'DELETE',{key:adminDevice})).status,409);
+  assert.equal((await call(family+'/members/'+guestId,'DELETE',{key:adminDevice})).status,200);
+  assert.equal((await call(profile,'PUT',{body:{name:'自動註冊'}})).status,409);
+  assert.equal(await call(profile,'PUT',{body:{name:'手動重新加入',manual:true}}).then(r=>r.status),200);
+  const entries={'4/10':[{id:'proof',ref:'bise',custom:'',time:'10:10',duration:25,note:'原行程'}]};
+  assert.equal((await call(plan,'PUT',{body:{revision:0,entries}})).status,200);
+  const rotated=await call(settings,'PUT',{key:adminDevice});
+  assert.equal(rotated.status,200);
+  const {invitation}=await rotated.json();
+  assert.notEqual(invitation,initial);
+  assert.equal((await call(family)).status,401);
+  assert.equal((await call(plan)).status,401);
+  api=startApi();
+  assert.deepEqual(await (await call(settings,'GET',{key:adminDevice,invite:''})).json(),{invitation});
+  assert.deepEqual(await (await call(plan,'GET',{invite:invitation})).json(),{exists:true,revision:1,entries});
+  assert.equal((await (await call(family,'GET',{invite:invitation,key:adminDevice})).json()).viewerId,adminId);
 });

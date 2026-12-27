@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs';
 import { readFile,stat } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { memoryPlanStore } from './shared-plan.mjs';
-import { createFamilyApi, json, normalizeRoomToken } from './family-api.mjs';
+import { createFamilyApi, dispatchFamily, isFamilyRoute, json, normalizeRoomToken } from './family-api.mjs';
 
 const FILES = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -28,9 +28,9 @@ async function sendJson(response,result){
 
 export function createTripServer({roomToken,now=Date.now,rosterStore,planStore,moveOrigin}={}) {
   const plans=planStore??rosterStore?.plans??memoryPlanStore();
-  const planStorage=planStore?'postgres':rosterStore?'redis':'memory';
   const api=createFamilyApi({roomToken,now,rosterStore,plans});
   const target=moveOrigin?new URL(moveOrigin):null;
+  const planStorage=target||planStore?'postgres':rosterStore?'redis':'memory';
   if(target&&(target.protocol!=='https:'||target.origin+'/'!==target.href)){
     throw new Error('TRIP_MOVE_ORIGIN must be an HTTPS origin.');
   }
@@ -44,18 +44,17 @@ export function createTripServer({roomToken,now=Date.now,rosterStore,planStore,m
     const url=new URL(request.url,'http://local');
     const {pathname}=url;
     if(pathname==='/healthz'&&request.method==='GET')return sendJson(response,json(200,{ok:true,planStorage}));
-    if(['/api/family','/api/family/profile','/api/family/itinerary','/api/family/migration-roster'].includes(pathname)){
+    const migrationRoster=pathname==='/api/family/migration-roster';
+    if(migrationRoster&&target)return sendJson(response,json(404,{error:'not_found'}));
+    if(isFamilyRoute(pathname)||migrationRoster){
       const body=['GET','HEAD'].includes(request.method)?{}:{body:Readable.toWeb(request),duplex:'half'};
       const familyRequest=new Request('http://local'+pathname,{method:request.method,headers:request.headers,...body});
       let result;
-      if(pathname==='/api/family/itinerary'){
-        result=await api.familyPlan(familyRequest);
-      }else if(pathname==='/api/family/migration-roster'){
+      if(migrationRoster){
         if(request.method!=='GET')return sendJson(response,json(405,{error:'method_not_allowed'}));
         result=await api.family(familyRequest,false);
         if(result.ok)result=json(200,{roster:(await result.json()).roster});
       }else if(target){
-        if(!api.allowsRoom(familyRequest))return sendJson(response,json(401,{error:'invalid_invite'}));
         const headers=new Headers();
         for(const name of ['authorization','content-type','x-device-key','x-share-key']){
           if(familyRequest.headers.has(name))headers.set(name,familyRequest.headers.get(name));
@@ -65,7 +64,7 @@ export function createTripServer({roomToken,now=Date.now,rosterStore,planStore,m
           redirect:'error',signal:AbortSignal.timeout(5500),
         });
       }else{
-        result=await api.family(familyRequest,pathname.endsWith('/profile'));
+        result=await dispatchFamily(api,familyRequest,pathname);
       }
       return sendJson(response,result);
     }
@@ -104,11 +103,12 @@ if(typeof process!=='undefined'&&process.argv[1]&&import.meta.url===pathToFileUR
   const port=Number(process.env.PORT||8080);
   const host=process.env.TRIP_HOST||'127.0.0.1';
   const roomToken=normalizeRoomToken(process.env.TRIP_ROOM_TOKEN);
-  const rosterStore=process.env.TRIP_ROSTER_REDIS_URL
+  const moveOrigin=process.env.TRIP_MOVE_ORIGIN;
+  const rosterStore=!moveOrigin&&process.env.TRIP_ROSTER_REDIS_URL
     ?await (await import('./roster-store.mjs')).openRosterStore(process.env.TRIP_ROSTER_REDIS_URL,roomToken)
     :undefined;
   let planStore;
-  if(process.env.TRIP_PLAN_DATABASE_URL){
+  if(!moveOrigin&&process.env.TRIP_PLAN_DATABASE_URL){
     const {openPostgresPlanStore,migratePlanStore}=await import('./durable-plan.mjs');
     let phase='postgres_connection';
     try{
@@ -125,7 +125,7 @@ if(typeof process!=='undefined'&&process.argv[1]&&import.meta.url===pathToFileUR
       throw new Error('Family itinerary storage did not start.');
     }
   }
-  createTripServer({roomToken,rosterStore,planStore,moveOrigin:process.env.TRIP_MOVE_ORIGIN}).listen(port,host,()=>{
+  createTripServer({roomToken,rosterStore,planStore,moveOrigin}).listen(port,host,()=>{
     console.log('Okinawa trip server listening on '+host+':'+port);
   });
 }
