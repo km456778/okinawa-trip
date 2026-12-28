@@ -1,18 +1,52 @@
 const tripRoom=(()=>{
   const roomStorage='okinawa-family-room';
+  const preferenceStorage='okinawa-family-room-preference';
   const deviceStorage='okinawa-family-device-v1';
   const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
-  let token='',fallbackDevice='';
-  try{token=sessionStorage.getItem(roomStorage)||'';}catch{}
+  function readStorage(type,key){
+    try{return window[type].getItem(key)??'';}catch{return '';}
+  }
+  function writeStorage(type,key,value){
+    try{
+      if(value)window[type].setItem(key,value);
+      else window[type].removeItem(key);
+    }catch{}
+  }
+  const validToken=value=>tokenPattern.test(value??'')?value:'';
+  let keepsRoom=readStorage('localStorage',preferenceStorage)!=='off';
+  const saved=keepsRoom?validToken(readStorage('localStorage',roomStorage)):'';
+  let token=saved||validToken(readStorage('sessionStorage',roomStorage));
+  let verifiedToken=saved,fallbackDevice='';
+
+  function persistVerifiedRoom(){
+    if(token&&token===verifiedToken&&keepsRoom&&readStorage('localStorage',preferenceStorage)!=='off'){
+      writeStorage('localStorage',roomStorage,token);
+    }
+  }
 
   function remember(value){
+    value=validToken(value);
     if(token===value)return;
+    if(!value&&readStorage('localStorage',roomStorage)===token){
+      writeStorage('localStorage',roomStorage,'');
+    }
     token=value;
-    try{
-      if(value)sessionStorage.setItem(roomStorage,value);
-      else sessionStorage.removeItem(roomStorage);
-    }catch{}
+    verifiedToken='';
+    writeStorage('sessionStorage',roomStorage,value);
     window.dispatchEvent(new Event('trip:room-changed'));
+  }
+
+  function confirm(value){
+    if(!value||value!==token||value===verifiedToken)return;
+    verifiedToken=value;
+    persistVerifiedRoom();
+  }
+
+  function setKeepsRoom(value){
+    keepsRoom=value;
+    writeStorage('localStorage',preferenceStorage,value?'':'off');
+    if(value)persistVerifiedRoom();
+    else writeStorage('localStorage',roomStorage,'');
   }
 
   function newKey(){
@@ -39,5 +73,5 @@ const tripRoom=(()=>{
     return readDeviceKey();
   }
 
-  return {get token(){return token;},remember,newKey,deviceKey};
+  return {get token(){return token;},get keepsRoom(){return keepsRoom;},remember,confirm,setKeepsRoom,newKey,deviceKey};
 })();

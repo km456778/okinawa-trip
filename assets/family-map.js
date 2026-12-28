@@ -5,6 +5,7 @@ const previousOrigin=document.querySelector('meta[name=family-previous-origin]')
 const mapHash='#family-map';
 const adminInvite='./api/family/admin/invitation';
 const rotateButton=$('family-rotate');
+const rememberFamily=$('family-remember');
 const pollMs=3000;
 const positionOptions={enableHighAccuracy:false,maximumAge:5000,timeout:10000};
 const colors=['#11574e','#a14b20','#285998','#7c4059','#644586','#906426'];
@@ -61,8 +62,9 @@ async function api(method,room,session,body,{keepalive=false,profileOnly=false,e
 }
 
 function updateControls(){
-  $('family-join').hidden=connected;
+  $('family-join').hidden=connected||!!token;
   $('family-room').hidden=!connected;
+  if(token&&!connected&&!$('family-status').textContent)setStatus('正在恢復家庭房間…');
   $('family-share').textContent=current?'停止分享位置':'開始分享位置';
   $('family-share').disabled=stopping||leaving;
   $('family-name').disabled=savingName||leaving;
@@ -203,7 +205,7 @@ function inMap(){
 }
 
 async function poll(){
-  if(polling||leaving||managing||!inMap()||(!token&&recoveryChecked))return;
+  if(polling||leaving||managing||!inMap()||(!token&&(recoveryChecked||!tripRoom.keepsRoom)))return;
   polling=true;
   let room=token;
   try{
@@ -220,6 +222,7 @@ async function poll(){
     }
     let snapshot=await api('GET',room,identity);
     if(token!==room||managing)return;
+    tripRoom.confirm(room);
     connected=true;
     viewerId=snapshot.viewerId??null;
     canManage=snapshot.canManage===true;
@@ -240,7 +243,7 @@ async function poll(){
     if(inMap())map?.invalidateSize({pan:false});
     if(!leaving)drawMembers(snapshot.members,snapshot.roster);
     const status=$('family-status').textContent;
-    if(!current&&!stopping&&map&&(status==='正在加入家庭地圖…'||status.startsWith('家庭地圖服務目前連不上')))setStatus('');
+    if(!current&&!stopping&&map&&(['正在加入家庭地圖…','正在恢復家庭房間…'].includes(status)||status.startsWith('家庭地圖服務目前連不上')))setStatus('');
   }catch(error){
     if(token!==room)return;
     if(error.message==='invalid_invite'){
@@ -385,6 +388,10 @@ async function stopSharing({message='已停止分享位置。',unloading=false,r
 
 try{savedName=localStorage.getItem(nameStorage)||'';}catch{}
 $('family-name').value=savedName;
+if(rememberFamily){
+  rememberFamily.checked=tripRoom.keepsRoom;
+  rememberFamily.addEventListener('change',()=>tripRoom.setKeepsRoom(rememberFamily.checked));
+}
 importInvite();
 updateControls();
 $('family-share').addEventListener('click',()=>current?void stopSharing():void startSharing());
@@ -450,6 +457,7 @@ rotateButton?.addEventListener('click',async()=>{
     const {invitation}=await api('PUT',room,{device:await tripRoom.deviceKey()},undefined,{endpoint:adminInvite});
     if(token!==room||!tokenPattern.test(invitation))return;
     rememberRoom(invitation);
+    tripRoom.confirm(invitation);
     void stopSharing({release:false});
     await copyFamilyInvite('新邀請已複製，請傳給家人。');
   }catch{

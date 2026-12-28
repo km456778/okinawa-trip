@@ -61,7 +61,7 @@
 
   if(!target)return;
   const hash=location.hash;
-  const room=new URLSearchParams(hash.slice(1)).get('family')||read(roomKey,'sessionStorage');
+  const room=new URLSearchParams(hash.slice(1)).get('family')||read(roomKey)||read(roomKey,'sessionStorage');
   const draft=read(draftKey),device=read(deviceKey),name=read(nameKey);
   const destination=openUrl(target,room,/^#[a-z-]+$/.test(hash)?hash:'');
   document.getElementById('move-direct').href=destination;

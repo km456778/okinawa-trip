@@ -148,6 +148,8 @@ footer div { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
 .family-person button { flex: 0 0 auto; }
 .family-member-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .family-tools { margin-top: 10px; }
+.family-remember { display: flex; gap: 8px; align-items: center; min-height: 44px; padding-inline: 3px; color: var(--ink); font-size: .86rem; }
+.family-remember input { width: 18px; height: 18px; accent-color: var(--sea); }
 .family-status { margin: 8px 0; font-size: .86rem; color: var(--sea); }
 .family-status:empty { display: none; }
 #family-invite-output { margin-top: 8px; width: 100%; }
