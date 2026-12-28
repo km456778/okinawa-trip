@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.mjs",
     "build:cloudflare": "node tools/build-cloudflare.mjs",
-    "test": "node --test tests/family.test.mjs tests/durable-plan.test.mjs"
+    "test": "node --test tests/family.test.mjs tests/durable-plan.test.mjs tests/google-maps.test.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",

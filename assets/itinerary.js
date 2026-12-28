@@ -1,4 +1,6 @@
-function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinutes,directions,placeLink,onChange,showPlanner}){
+import { mapFromGoogleLink,normalizePlanMap } from './google-maps.mjs';
+
+export function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinutes,directions,placeLink,onChange,showPlanner}){
   const $=id=>document.getElementById(id);
   const storageKey='oki-itinerary-v1';
   const timePattern=/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
@@ -8,9 +10,11 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
   const dateLabel=(day,index)=>'第 '+(index+1)+' 天 · '+day.d+'（'+day.w+'）';
   const normalizeTime=time=>typeof time==='string'&&timePattern.test(time)?time:'';
   const toMinutes=time=>{const [hours,minutes]=time.split(':').map(Number);return hours*60+minutes;};
+  const mapInput=$('plan-map-input');
   let state={day:days[0].d,entries:{}},storageAvailable=true,editing=null,toastTimer;
   let room=tripRoom.token,shared=null;
   let polling=false,writing=false,connectionError='',editorRevision=0,editorRoom='';
+  let selectedMap=null,mapRequest=null;
 
   function storedEntries(input){
     const output={};
@@ -19,7 +23,12 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
       output[key]=input[key].filter(item=>item&&typeof item.id==='string'&&
         (catalog.has(item.ref)||typeof item.custom==='string'&&item.custom.trim())&&
         Number.isInteger(item.duration)&&item.duration>=5&&item.duration<=1440).slice(0,40)
-        .map(item=>({...item,time:normalizeTime(item.time),custom:String(item.custom||'').slice(0,80),note:String(item.note||'').slice(0,180)}));
+        .map(item=>{
+          const {map,...stop}=item;
+          const location=!item.ref&&normalizePlanMap(map);
+          return {...stop,time:normalizeTime(item.time),custom:String(item.custom||'').slice(0,80),
+            note:String(item.note||'').slice(0,180),...(location?{map:location}:{})};
+        });
     }
     return output;
   }
@@ -33,7 +42,12 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
   const entries=key=>visibleEntries()[key]??[];
   const canEdit=()=>!writing&&(!room||!!shared&&!connectionError);
   const actualPlace=entry=>catalog.get(entry.ref);
-  const displayPlace=entry=>actualPlace(entry)??{n:entry.custom,q:entry.custom+' 沖縄'};
+  const displayPlace=entry=>{
+    const {map}=entry;
+    const point=map?.lat!==undefined?map.lat+','+map.lng:'';
+    return actualPlace(entry)??{n:entry.custom,q:point||entry.custom+' 沖縄',
+      mapUrl:map?.url,placeId:map?.placeId,lat:map?.lat,lng:map?.lng};
+  };
   const dayOption=(day,i)=>'<option value="'+escapeText(day.d)+'">'+escapeText(dateLabel(day,i))+'</option>';
 
   function persist(){
@@ -131,8 +145,8 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
   }
 
   function segment(a,b){
-    const start=actualPlace(a),end=actualPlace(b);
-    return start&&end?roadMinutes(start,end):null;
+    const start=displayPlace(a),end=displayPlace(b);
+    return Number.isFinite(start.lat)&&Number.isFinite(end.lat)?roadMinutes(start,end):null;
   }
 
   function summary(key){
@@ -177,7 +191,8 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
     $('plan-local').textContent=room?'時間採日本時間。':storageAvailable?'行程儲存在這台裝置，時間採日本時間。':'這個瀏覽器暫時無法儲存行程。';
     const editable=canEdit();
     $('plan-new').disabled=!editable;
-    $('plan-save').disabled=writing;
+    $('plan-from-map').disabled=!editable;
+    $('plan-save').disabled=writing||!!mapRequest;
     $('plan-days').querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.planDay===day.d)));
     $('plan-empty').hidden=!!stops.length||!!room&&!shared;
     $('plan-empty').querySelector('a').hidden=!editable;
@@ -195,7 +210,7 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
         (entry.note?'<p class="plan-stop-note">'+escapeText(entry.note)+'</p>':'')+
         (conflict?'<p class="plan-warning">'+conflict+'</p>':'')+
         '<div class="plan-stop-links"><a class="plan-link" href="'+escapeText(directions(place))+'" target="_blank" rel="noopener">Google 導航</a>'+
-        '<a class="plan-link" href="'+escapeText(placeLink(place))+'" target="_blank" rel="noopener">查看位置</a></div>'+
+        '<a class="plan-link" href="'+escapeText(place.mapUrl||placeLink(place))+'" target="_blank" rel="noopener">查看位置</a></div>'+
         (editable?'<div class="plan-edit-actions">'+
         '<button type="button" data-plan-edit="'+id+'" aria-label="編輯 '+name+'">編輯</button>'+
         '<button type="button" data-plan-move="-1" data-plan-id="'+id+'" aria-label="往上移動 '+name+'"'+(!i?' disabled':'')+'>上移</button>'+
@@ -207,10 +222,80 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
 
   function updatePlace(resetDuration){
     const value=$('plan-place').value;
-    const custom=value==='custom';
+    const google=value==='google';
+    const custom=google||value==='custom';
     $('plan-custom-field').hidden=!custom;
     $('plan-custom').required=custom;
+    $('plan-map-field').hidden=!google;
+    mapInput.required=google;
+    if(!google)stopMapLookup();
     if(resetDuration)$('plan-duration').value=catalog.get(value)?.st??(custom?45:20);
+  }
+
+  function stopMapLookup(){
+    mapRequest?.abort();
+    mapRequest=null;
+    $('plan-map-read').disabled=false;
+    $('plan-save').disabled=writing;
+  }
+
+  function showMapPreview(map,message=''){
+    selectedMap=map;
+    const link=$('plan-map-preview');
+    link.hidden=!map;
+    if(map)link.href=map.url;
+    else link.removeAttribute('href');
+    $('plan-map-status').textContent=message;
+  }
+
+  async function bringInMap(){
+    stopMapLookup();
+    let place=mapFromGoogleLink(mapInput.value.trim());
+    if(!place){
+      showMapPreview(null,'請貼上 Google 地圖中的地點連結。');
+      return false;
+    }
+    const controller=new AbortController();
+    mapRequest=controller;
+    const nameInput=$('plan-custom'),beforeName=nameInput.value,requestRoom=room;
+    let badLink=false;
+    $('plan-map-read').disabled=true;
+    $('plan-save').disabled=true;
+    showMapPreview(null,'正在讀取地點…');
+    try{
+      if(place.short&&requestRoom){
+        const response=await fetch(new URL('./api/family/map-link',document.baseURI),{
+          method:'POST',headers:{Authorization:'Bearer '+requestRoom,'Content-Type':'application/json'},
+          body:JSON.stringify({url:place.map.url}),
+          signal:AbortSignal.any([controller.signal,AbortSignal.timeout(6500)]),
+        });
+        if(response.status===400)badLink=true;
+        else if(response.ok)place=await response.json();
+      }
+    }catch{}
+    finally{
+      if(mapRequest===controller){
+        $('plan-map-read').disabled=false;
+        $('plan-save').disabled=writing;
+      }
+    }
+    if(mapRequest!==controller||room!==requestRoom)return false;
+    mapRequest=null;
+    if(badLink){
+      showMapPreview(null,'短連結未轉到 Google 地圖地點，請換一條連結。');
+      return false;
+    }
+    const map=normalizePlanMap(place.map);
+    if(!map)return false;
+    mapInput.value=map.url;
+    if(nameInput.value===beforeName){
+      nameInput.value=place.name||(map.lat!==undefined?map.lat+', '+map.lng:'');
+    }
+    const message=place.short?'已保留短連結。請填入地點名稱，或貼上打開短連結後的完整網址。'
+      :map.lat!==undefined?'已帶入座標，你可以調整地點名稱。'
+      :place.name?'已帶入地點名稱和地圖連結。':'已保留地圖連結，請填入地點名稱。';
+    showMapPreview(map,message);
+    return true;
   }
 
   function showEditor({ref='',id='',day=state.day}={}){
@@ -225,14 +310,18 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
     $('plan-editor-title').textContent=entry?'編輯停靠點':'新增一站';
     $('plan-save').textContent=entry?(room?'更新行程':'儲存變更'):(room?'加入家庭行程':'加入行程');
     $('plan-date').value=dayKeys.has(day)?day:state.day;
-    $('plan-place').value=entry?(entry.ref||'custom'):ref;
+    $('plan-place').value=entry?(entry.ref||(entry.map?'google':'custom')):ref;
     $('plan-time').value=entry?.time??'';
     $('plan-note').value=entry?.note??'';
     $('plan-custom').value=entry?.custom??'';
+    stopMapLookup();
+    mapInput.value=entry?.map?.url??'';
+    showMapPreview(entry?.map??null);
     updatePlace(!entry);
     if(entry)$('plan-duration').value=entry.duration;
     $('plan-error').textContent='';
     $('plan-editor').showModal();
+    if(ref==='google')mapInput.focus();
   }
 
   function applyChange(){
@@ -243,18 +332,32 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
   $('plan-days').innerHTML=days.map((day,i)=>'<button type="button" data-plan-day="'+escapeText(day.d)+'" aria-label="'+escapeText(dateLabel(day,i))+'"><strong>'+escapeText(day.d)+'</strong><span>'+escapeText(day.w)+'</span></button>').join('');
   $('plan-date').innerHTML=days.map(dayOption).join('');
   const option=place=>'<option value="'+escapeText(place.id)+'">'+escapeText(place.n)+'</option>';
-  $('plan-place').innerHTML='<option value="">選擇地點</option><option value="custom">自行輸入地點</option><optgroup label="景點">'+spots.map(option).join('')+'</optgroup><optgroup label="機場、住宿和租車">'+fixed.map(option).join('')+'</optgroup>';
+  $('plan-place').innerHTML='<option value="">選擇地點</option><option value="google">貼上 Google 地圖連結</option><option value="custom">自行輸入地點</option><optgroup label="景點">'+spots.map(option).join('')+'</optgroup><optgroup label="機場、住宿和租車">'+fixed.map(option).join('')+'</optgroup>';
   $('plan-days').addEventListener('click',event=>{
     const day=event.target.closest('[data-plan-day]')?.dataset.planDay;
     if(day)selectDay(day);
   });
   $('plan-new').addEventListener('click',()=>showEditor());
+  $('plan-from-map').addEventListener('click',()=>showEditor({ref:'google'}));
   $('plan-import').addEventListener('click',async()=>{
     if(!room||!shared||shared.exists||connectionError)return;
     if(await writeFamily(state.entries,0))notify('舊行程已同步到家庭房間。');
   });
   $('plan-editor').querySelector('[data-plan-close]').addEventListener('click',()=>$('plan-editor').close());
+  $('plan-editor').addEventListener('close',stopMapLookup);
   $('plan-place').addEventListener('change',()=>updatePlace(true));
+  $('plan-map-read').addEventListener('click',()=>void bringInMap());
+  mapInput.addEventListener('input',()=>{
+    stopMapLookup();
+    showMapPreview(null);
+  });
+  mapInput.addEventListener('paste',event=>{
+    const text=event.clipboardData?.getData('text');
+    if(!text)return;
+    event.preventDefault();
+    mapInput.value=text.match(/https:\/\/[^\s<>"]+/u)?.[0]??text.trim();
+    void bringInMap();
+  });
   $('plan-toast-close').addEventListener('click',()=>$('plan-toast').hidden=true);
   $('plan-toast-link').addEventListener('click',event=>{
     event.preventDefault();
@@ -266,7 +369,13 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
     event.preventDefault();
     if(!canEdit()||room!==editorRoom)return;
     const day=$('plan-date').value,value=$('plan-place').value,duration=Number($('plan-duration').value);
-    const ref=catalog.has(value)?value:'',custom=value==='custom'?$('plan-custom').value.trim():'';
+    const ref=catalog.has(value)?value:'';
+    const map=value==='google'?selectedMap:null;
+    const custom=value==='custom'||value==='google'?$('plan-custom').value.trim():'';
+    if(value==='google'&&(!map||map.url!==mapInput.value)){
+      $('plan-error').textContent='請先按「帶入地點」，確認地圖連結後再加入。';
+      return;
+    }
     if(!dayKeys.has(day)||(!ref&&!custom)||!Number.isInteger(duration)||duration<5||duration>1440){
       $('plan-error').textContent='請確認日期、地點與停留分鐘數。';
       return;
@@ -277,7 +386,7 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
       return;
     }
     const id=editing?.id??crypto.randomUUID();
-    const entry={id,ref,custom,time:normalizeTime($('plan-time').value),duration,note:$('plan-note').value.trim()};
+    const entry={id,ref,custom,time:normalizeTime($('plan-time').value),duration,note:$('plan-note').value.trim(),...(map?{map}:{})};
     const next={...visibleEntries()};
     if(editing?.day===day)next[day]=existing.map(item=>item.id===id?entry:item);
     else{
@@ -316,6 +425,7 @@ function createTripPlanner({days,places,spots,escapeText,formatMinutes,roadMinut
 
   window.addEventListener('trip:room-changed',()=>{
     if(tripRoom.token===room)return;
+    stopMapLookup();
     room=tripRoom.token;
     shared=null;
     connectionError='';

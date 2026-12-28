@@ -196,6 +196,11 @@ footer div { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
 .plan-summary h2 { font-size: clamp(1.05rem, 4.7vw, 1.6rem); }
 .plan-summary p, .plan-local { color: var(--muted); font-size: .79rem; }
 .plan-summary p { margin-top: 5px; }
+.plan-add-actions { display: grid; justify-items: stretch; gap: 6px; }
+.plan-add-actions .plan-link { text-align: center; }
+.plan-map-actions { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px; align-items: center; }
+#plan-map-status:empty { display: none; }
+#plan-map-preview { color: var(--sea); font-size: .84rem; }
 .plan-local { margin: 10px 3px; }
 .plan-primary { display: inline-grid; place-items: center; padding: 0 11px; color: #fff; background: var(--sea); font-size: .85rem; font-weight: 800; }
 .plan-stops { list-style: none; margin: 12px 0 0; padding: 0; }

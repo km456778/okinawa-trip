@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { parsePlanUpdate } from './shared-plan.mjs';
+import { mapFromGoogleLink,resolveGoogleMapLink } from './assets/google-maps.mjs';
 
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 const LIVE_MS = 50_000;
@@ -10,17 +11,19 @@ const MAX_ACTIVE = 12;
 const MAX_RETIRED = 120;
 const MAX_MEMBERS = 40;
 const BODY_LIMIT = 1024;
+const mapImportPath='/api/family/map-link';
 const digest = value => createHash('sha256').update(value).digest();
 export const managementInvitationPath='/api/family/admin/invitation';
 const memberPath=/^\/api\/family\/members\/([A-Za-z0-9_-]{43})$/;
 
 export function isFamilyRoute(path){
-  return ['/api/family','/api/family/profile','/api/family/itinerary',managementInvitationPath].includes(path)||
+  return ['/api/family','/api/family/profile','/api/family/itinerary',mapImportPath,managementInvitationPath].includes(path)||
     memberPath.test(path);
 }
 
 export function dispatchFamily(api,request,path){
   if(path==='/api/family/itinerary')return api.familyPlan(request);
+  if(path===mapImportPath)return api.importMap(request);
   if(path===managementInvitationPath)return api.manageInvitation(request);
   const member=path.match(memberPath);
   return member?api.manageMember(request,member[1]):api.family(request,path==='/api/family/profile');
@@ -160,7 +163,7 @@ export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans,adminI
     });
     if(request.method==='GET')return json(200,snapshot(await plans.read()));
     if(request.method!=='PUT')return json(405,{error:'method_not_allowed'});
-    const update=parsePlanUpdate(await readBody(request,640*1024));
+    const update=parsePlanUpdate(await readBody(request,2*1024*1024));
     if(!allowsRoom(request))return json(401,{error:'invalid_invite'});
     if(!update)return json(400,{error:'invalid_plan'});
     const plan={revision:update.revision+1,entries:update.entries};
@@ -168,6 +171,20 @@ export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans,adminI
     if(outcome==='conflict')return json(409,{error:'plan_changed'});
     if(outcome==='migrating')return json(503,{error:'plan_migrating'});
     return json(200,snapshot(plan));
+  }
+
+  async function importMap(request){
+    if(!allowsRoom(request))return json(401,{error:'invalid_invite'});
+    if(request.method!=='POST')return json(405,{error:'method_not_allowed'});
+    const body=await readBody(request,12*1024);
+    if(!allowsRoom(request))return json(401,{error:'invalid_invite'});
+    const place=mapFromGoogleLink(body?.url);
+    if(!place)return json(400,{error:'invalid_maps_link'});
+    if(!place.short)return json(200,place);
+    let resolved;
+    try{resolved=await resolveGoogleMapLink(place.map.url);}
+    catch{return json(200,place);}
+    return resolved?json(200,resolved):json(400,{error:'invalid_maps_link'});
   }
 
   async function family(request,isProfile){
@@ -260,5 +277,5 @@ export function createFamilyApi({roomToken,now=Date.now,rosterStore,plans,adminI
     return json(200,{id});
   }
 
-  return {expire,family,familyPlan,manageInvitation,manageMember};
+  return {expire,family,familyPlan,importMap,manageInvitation,manageMember};
 }

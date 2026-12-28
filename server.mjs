@@ -12,6 +12,7 @@ const FILES = new Map([
   ['/assets/trip.css', ['assets/trip.css', 'text/css; charset=utf-8']],
   ['/assets/okinawa-coast.jpg', ['assets/okinawa-coast.jpg', 'image/jpeg']],
   ['/assets/itinerary.js', ['assets/itinerary.js', 'text/javascript; charset=utf-8']],
+  ['/assets/google-maps.mjs', ['assets/google-maps.mjs', 'text/javascript; charset=utf-8']],
   ['/assets/room-access.js', ['assets/room-access.js', 'text/javascript; charset=utf-8']],
   ['/assets/site-move.js', ['assets/site-move.js', 'text/javascript; charset=utf-8']],
   ['/assets/family-map.js', ['assets/family-map.js', 'text/javascript; charset=utf-8']],

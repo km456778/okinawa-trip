@@ -1,3 +1,5 @@
+import { normalizePlanMap } from './assets/google-maps.mjs';
+
 const DAY=/^(?:[1-9]|1[0-2])\/(?:[1-9]|[12][0-9]|3[01])$/;
 const ID=/^[a-zA-Z0-9_-]{1,64}$/;
 const TIME=/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
@@ -22,12 +24,13 @@ export function parsePlanUpdate(body){
       if(!Number.isInteger(duration)||duration<5||duration>1440)return null;
       if(typeof note!=='string'||note.length>180)return null;
       used.add(id);
-      plan[day].push({id,ref,custom,time,duration,note});
+      const map=item.map===undefined?undefined:normalizePlanMap(item.map);
+      if(item.map!==undefined&&(!map||ref))return null;
+      plan[day].push({id,ref,custom,time,duration,note,...(map?{map}:{})});
     }
   }
   return {revision,entries:plan};
 }
-
 export function memoryPlanStore(){
   let plan=null;
   return {

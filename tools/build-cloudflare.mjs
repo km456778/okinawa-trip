@@ -8,7 +8,7 @@ const entry=await readFile(new URL('index.html',root),'utf8');
 await writeFile(new URL('index.html',target),entry.replace('</head>',
   '<meta name="family-previous-origin" content="https://okinawa-trip-family.onrender.com">\n</head>'));
 const files=[
-  ...['trip.css','okinawa-coast.jpg','family-map.js','itinerary.js','room-access.js']
+  ...['trip.css','okinawa-coast.jpg','family-map.js','itinerary.js','google-maps.mjs','room-access.js']
     .map(file=>['assets/'+file,'assets/'+file]),
   ['worker/receive.html','site-move/receive.html'],
   ['assets/site-move.js','assets/site-move.js'],

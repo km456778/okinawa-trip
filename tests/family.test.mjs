@@ -179,6 +179,26 @@ test('lets invited family members co-edit one itinerary and protects it from sta
   assert.equal((await (await planRequest('GET',{key:editor})).json()).entries['4/11'][0].id,'sample');
 });
 
+test('lets invited devices read a Google Maps link and share it as part of an itinerary',async()=>{
+  const link='https://www.google.com/maps/place/%E9%82%A3%E9%9C%B8/data=!3d26.214!4d127.684';
+  const headers={Authorization:'Bearer '+room,'Content-Type':'application/json'};
+  const lookup=origin+'/api/family/map-link';
+  const body=JSON.stringify({url:link});
+  assert.equal((await fetch(lookup,{method:'POST',headers:{'Content-Type':'application/json'},body})).status,401);
+  const parsed=await fetch(lookup,{method:'POST',headers,body});
+  assert.equal(parsed.status,200);
+  const {name,map}=await parsed.json();
+  assert.equal(name,'那霸');
+  assert.equal(map.lat,26.214);
+  const url=origin+'/api/family/itinerary';
+  const {revision,entries}=await (await fetch(url,{headers})).json();
+  const stop={id:'map-example',ref:'',custom:name,time:'12:00',duration:30,note:'',map};
+  const next={...entries,'4/14':[stop]};
+  assert.equal((await fetch(url,{method:'PUT',headers,body:JSON.stringify({revision,entries:next})})).status,200);
+  const secondPhone=await fetch(url,{headers:{Authorization:'Bearer '+room,'X-Device-Key':secret()}});
+  assert.deepEqual((await secondPhone.json()).entries['4/14'],[stop]);
+});
+
 test('binds management to one device and rotates invites without changing the room or its itinerary',async()=>{
   const initial=secret(),adminDevice=secret(),guestDevice=secret();
   const roomDigest=createHash('sha256').update(initial).digest();

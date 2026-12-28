@@ -81,7 +81,10 @@
       <div id="plan-days" class="plan-days" role="group" aria-label="選擇規劃日期"></div>
       <div class="plan-summary">
         <div><h2 id="plan-day-title"></h2><p id="plan-day-summary"></p></div>
-        <button type="button" class="plan-primary" id="plan-new">＋ 新增一站</button>
+        <div class="plan-add-actions">
+          <button type="button" class="plan-primary" id="plan-new">＋ 新增一站</button>
+          <button type="button" class="plan-link" id="plan-from-map">貼上地圖連結</button>
+        </div>
       </div>
     </div>
     <p class="plan-local" id="plan-local">行程儲存在這台裝置，時間採日本時間。</p>
@@ -98,6 +101,15 @@
       <div class="plan-editor-heading"><h2 id="plan-editor-title">新增一站</h2><button type="button" data-plan-close aria-label="關閉行程編輯">×</button></div>
       <div class="plan-field"><label for="plan-date">日期</label><select id="plan-date" required></select></div>
       <div class="plan-field"><label for="plan-place">地點</label><select id="plan-place" required></select></div>
+      <div class="plan-field" id="plan-map-field" hidden>
+        <label for="plan-map-input">Google 地圖連結</label>
+        <div class="plan-map-actions">
+          <input id="plan-map-input" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="2048" aria-describedby="plan-map-status">
+          <button type="button" id="plan-map-read" class="plan-link">帶入地點</button>
+        </div>
+        <p class="hint" id="plan-map-status" role="status"></p>
+        <a id="plan-map-preview" href="#" target="_blank" rel="noopener noreferrer" hidden>在地圖上確認</a>
+      </div>
       <div class="plan-field" id="plan-custom-field" hidden><label for="plan-custom">地點名稱或地址</label><input id="plan-custom" maxlength="80"></div>
       <div class="plan-form-grid">
         <div class="plan-field"><label for="plan-time">預計抵達</label><input id="plan-time" type="time"></div>
@@ -171,7 +183,6 @@
 </nav>
 
 <script src="assets/room-access.js"></script>
-<script src="assets/itinerary.js"></script>
 <script>
 {
 let PLACES,S,DAYS;
@@ -206,7 +217,7 @@ function km(a,b){const R=6371,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lng-a.lng)*
 function drive(k){const road=k*1.3;const v=road<10?28:road<30?40:55;return Math.round(road/v*60+5)}
 const fmtMin=m=>m<60?m+' 分':Math.floor(m/60)+' 小時'+(m%60?' '+m%60+' 分':'');
 const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
-const gUrl=p=>'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(p.q)+'&travelmode=driving';
+const gUrl=p=>'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(p.q)+'&travelmode=driving'+(p.placeId?'&destination_place_id='+encodeURIComponent(p.placeId):'');
 const gPlaceUrl=p=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.mapQuery||p.q+' 沖縄');
 const aUrl=p=>'https://maps.apple.com/?daddr='+encodeURIComponent(p.q)+'&sll='+p.lat+','+p.lng+'&dirflg=d';
 
@@ -486,8 +497,9 @@ async function openData(pw){
   return null;
 }
 let started=false;
-const start=()=>{
+const start=async()=>{
   if(started)return;
+  const {createTripPlanner}=await import('./assets/itinerary.js');
   started=true;
   setupControls();
   planner=createTripPlanner({days:DAYS,places:PLACES,spots:S,escapeText:esc,formatMinutes:fmtMin,
@@ -517,10 +529,13 @@ async function tryOpen(pw,remember){
       return false;
     }
     ({PLACES,S,DAYS}=data);
+    await start();
     if(remember)ls.set('oki-pw',pw);
     $('pw').value='';
-    start();
     return true;
+  }catch{
+    $('lockMsg').textContent='暫時無法載入行程，請稍後再試。';
+    return false;
   }finally{
     unlock.disabled=false;
   }
